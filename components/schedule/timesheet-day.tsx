@@ -83,6 +83,11 @@ const zoneTint = (zone: ZoneGroupId) =>
 export const zoneInk = (zone: ZoneGroupId) =>
   zone === "vista" ? "text-vista-ink" : zone === "sole" ? "text-sole-ink" : "text-foreground";
 
+/** Colonna scelta: cornice nera ai lati (intestazione con fondo pieno). */
+const SELECTED_HEAD = "bg-foreground text-background";
+const SELECTED_CELL =
+  "shadow-[inset_2px_0_0_var(--foreground),inset_-2px_0_0_var(--foreground)]";
+
 /** Bordo sinistro di una colonna persona: più marcato dove comincia un'altra area. */
 const columnEdge = (columns: TimesheetColumn[], i: number) =>
   i === 0 || columns[i - 1].zone !== columns[i].zone
@@ -150,6 +155,14 @@ type DayBlockProps = {
   brush: Brush;
   onToggleBrush: () => void;
   onCommit: (profileId: string, date: string, marks: SlotMark[], debounceMs: number) => void;
+  /** Un tocco (senza trascinare) su una colonna vuota inserisce il turno standard. */
+  quickTap: boolean;
+  /** Persona la cui colonna è scelta in questo giorno (per copia/incolla), o null. */
+  selectedId: string | null;
+  onSelect: (profileId: string, date: string) => void;
+  onQuickShift: (profileId: string, date: string, slot: number) => void;
+  onCopy: (profileId: string, date: string) => void;
+  onPaste: (profileId: string, date: string) => void;
   violationsByDaySlot?: (date: string, start: string) => string | undefined;
 };
 
@@ -165,6 +178,12 @@ export const TimesheetDay = memo(function TimesheetDay({
   brush,
   onToggleBrush,
   onCommit,
+  quickTap,
+  selectedId,
+  onSelect,
+  onQuickShift,
+  onCopy,
+  onPaste,
   violationsByDaySlot,
 }: DayBlockProps) {
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -221,10 +240,17 @@ export const TimesheetDay = memo(function TimesheetDay({
       if (!d) return;
       setDrag(null);
       if (!commit) return;
+      const profileId = columns[d.col].id;
+      onSelect(profileId, day.date);
+      // Un tocco (senza trascinare) su una colonna ancora vuota: turno standard da quell'ora.
+      if (quickTap && d.from === d.to && !d.erase && baseMarks[d.col].every((m) => m === null)) {
+        onQuickShift(profileId, day.date, d.from);
+        return;
+      }
       const next = applyDrag(baseMarks[d.col], d);
-      if (!sameMarks(next, baseMarks[d.col])) onCommit(columns[d.col].id, day.date, next, 0);
+      if (!sameMarks(next, baseMarks[d.col])) onCommit(profileId, day.date, next, 0);
     },
-    [baseMarks, columns, day.date, onCommit],
+    [baseMarks, columns, day.date, onCommit, onSelect, onQuickShift, quickTap],
   );
 
   useEffect(() => {
@@ -275,9 +301,21 @@ export const TimesheetDay = memo(function TimesheetDay({
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-slot]");
-    if (!el || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!el || e.altKey) return;
     const col = Number(el.dataset.col);
     const slot = Number(el.dataset.slot);
+    // Ctrl/Cmd+C e Ctrl/Cmd+V: copia e incolla la colonna (persona × giorno) della cella.
+    if (e.ctrlKey || e.metaKey) {
+      const letter = e.key.toLowerCase();
+      if (letter === "c") {
+        e.preventDefault();
+        onCopy(columns[col].id, day.date);
+      } else if (letter === "v" && !readOnly) {
+        e.preventDefault();
+        onPaste(columns[col].id, day.date);
+      }
+      return;
+    }
     const move = (dCol: number, dSlot: number) => {
       const s = slot + dSlot;
       const c = Math.max(0, Math.min(columns.length - 1, col + dCol));
@@ -306,6 +344,12 @@ export const TimesheetDay = memo(function TimesheetDay({
     const current = baseMarks[col];
     let next: SlotMark[] | null = null;
     let advance = false;
+    if (e.key === "8") {
+      // Turno standard (8 h + 1 h di pausa) dall'ora della cella, solo su una colonna vuota.
+      e.preventDefault();
+      if (current.every((m) => m === null)) onQuickShift(columns[col].id, day.date, hourStart);
+      return;
+    }
     if (e.key === "1") {
       next = current.map((m, i) => (i === hourStart || i === hourStart + 1 ? brush : m));
       advance = true;
@@ -371,14 +415,25 @@ export const TimesheetDay = memo(function TimesheetDay({
             key={c.id}
             scope="col"
             title={c.displayName}
+            aria-selected={selectedId === c.id || undefined}
             className={cn(
-              "px-0.5 py-1 text-center text-[0.6875rem] leading-tight font-bold tracking-wide break-words",
+              "p-0 text-center text-[0.6875rem] leading-tight font-bold tracking-wide break-words",
               columnEdge(columns, i),
               zoneTint(c.zone),
               zoneInk(c.zone),
+              selectedId === c.id && SELECTED_HEAD,
             )}
           >
-            {c.shortLabel}
+            {/* Toccare il nome sceglie la colonna (per copiarla, incollarla o svuotarla). */}
+            <button
+              type="button"
+              onClick={() => onSelect(c.id, day.date)}
+              aria-pressed={selectedId === c.id}
+              aria-label={`${c.displayName}, ${day.label}: scegli la colonna`}
+              className="block min-h-7 w-full cursor-pointer px-0.5 py-1 font-bold tracking-wide hover:underline"
+            >
+              {c.shortLabel}
+            </button>
           </th>
         ))}
         {INDICATORS.map((ind) => (
@@ -413,6 +468,7 @@ export const TimesheetDay = memo(function TimesheetDay({
               className={cn(
                 "text-center text-xs font-semibold nums",
                 columnEdge(columns, i),
+                selectedId === c.id && SELECTED_CELL,
                 v !== null && v < 0 ? "text-danger" : v === 0 ? "text-muted" : "",
               )}
             >
@@ -436,17 +492,23 @@ export const TimesheetDay = memo(function TimesheetDay({
               key={c.id}
               title={text ? `${c.displayName}: ${text}` : leave?.label}
               className={cn(
-                "px-0.5 py-0.5 text-center text-[0.6875rem] leading-tight font-semibold nums",
+                "overflow-hidden px-0.5 py-0.5 text-center text-[0.6875rem] leading-tight font-semibold nums",
                 columnEdge(columns, i),
+                selectedId === c.id && SELECTED_CELL,
                 text ? "bg-shift-soft" : "text-subtle",
               )}
             >
+              {/* In una colonna stretta l'orario va a capo dopo il trattino, senza uscire. */}
               {text
-                ? text.split(" · ").map((part) => (
-                    <span key={part} className="block whitespace-nowrap">
-                      {part}
-                    </span>
-                  ))
+                ? text.split(" · ").map((part) => {
+                    const [from, to] = part.split("–");
+                    return (
+                      <span key={part} className="block">
+                        {from}–<wbr />
+                        {to}
+                      </span>
+                    );
+                  })
                 : ""}
             </td>
           );
@@ -486,6 +548,7 @@ export const TimesheetDay = memo(function TimesheetDay({
                     "px-[3px] py-0",
                     columnEdge(columns, col),
                     leave && LEAVE_CLASS[leave.fill],
+                    selectedId === c.id && SELECTED_CELL,
                   )}
                 >
                   {[first, first + 1].map((slot) => (
@@ -556,6 +619,7 @@ export const TimesheetDay = memo(function TimesheetDay({
               className={cn(
                 "truncate px-0.5 py-1 text-center text-xs font-semibold nums",
                 columnEdge(columns, i),
+                selectedId === c.id && SELECTED_CELL,
                 leave && LEAVE_CLASS[leave.fill],
                 leave && "text-[0.5625rem] font-normal text-muted uppercase",
               )}

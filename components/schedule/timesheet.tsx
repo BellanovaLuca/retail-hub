@@ -6,6 +6,7 @@
  * Usa gli stessi dati dell'editor persone × giorni; ogni giornata dipinta si salva con `onSaveDay`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ClipboardPaste, Copy, Eraser } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { weekdayOf } from "@/lib/domain/time";
@@ -14,6 +15,7 @@ import {
   leaveFill,
   openingFor,
   repaintBreak,
+  shiftRangeLabel,
   shiftsFromMarks,
   timesheetGroups,
   toPersonInput,
@@ -25,7 +27,13 @@ import type { LeaveRecord, SchedulePerson, ShiftRecord } from "@/lib/schedule/ty
 import { resolveBackOffice } from "@/lib/schedule/cells";
 import { isHolidayClosure } from "@/lib/schedule/opening";
 import { isFullDayLeave, leaveLabelAdmin } from "@/lib/schedule/view";
-import { repaintedSegments, type SlotMark } from "@/lib/shifts/slots";
+import {
+  quickShiftFrom,
+  repaintedSegments,
+  segmentsToMarkedSlots,
+  type MarkedSegment,
+  type SlotMark,
+} from "@/lib/shifts/slots";
 import { cn } from "@/lib/utils";
 import {
   COL_WIDTH,
@@ -73,7 +81,22 @@ const MAX_SEGMENTS = 4;
 const WEEKDAYS = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
 const k = (profileId: string, date: string) => `${profileId}|${date}`;
 
-type Override = { marks: SlotMark[]; zone: Zone | null };
+/**
+ * Giornata modificata e non ancora confermata dal server. Di solito bastano le mezze celle
+ * dipinte; `segments` (con la sua pausa) c'è quando la giornata è stata scritta per intero —
+ * turno standard con un tocco, colonna incollata, colonna svuotata — e vale così com'è.
+ */
+type Override = {
+  marks: SlotMark[];
+  zone: Zone | null;
+  segments?: MarkedSegment[];
+  breakMinutes?: number;
+};
+
+/** Una giornata scritta per intero: le fasce e la pausa. */
+type DayContent = { segments: MarkedSegment[]; breakMinutes: number };
+
+const QUICK_TAP_KEY = "foglio-orario:tocco-turno";
 
 /** Riusa l'oggetto precedente se la firma non cambia: i giorni non toccati non si rirenderizzano. */
 function useStableDays(make: () => { sig: string; value: DayData }[], deps: unknown[]) {
@@ -111,7 +134,28 @@ export function Timesheet({
     profileId: string;
     date: string;
     marks: SlotMark[];
+    content?: DayContent;
   } | null>(null);
+  // Un tocco su una colonna vuota inserisce il turno standard (8 h + 1 h di pausa).
+  const [quickTap, setQuickTap] = useState(true);
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(QUICK_TAP_KEY) === "0") setQuickTap(false);
+    } catch {
+      // Senza memoria del browser resta attivo.
+    }
+  }, []);
+  const toggleQuickTap = (on: boolean) => {
+    setQuickTap(on);
+    try {
+      window.localStorage.setItem(QUICK_TAP_KEY, on ? "1" : "0");
+    } catch {
+      // La scelta vale comunque per questa visita.
+    }
+  };
+  // Colonna (persona × giorno) scelta toccando il nome, e colonna copiata.
+  const [selected, setSelected] = useState<{ profileId: string; date: string } | null>(null);
+  const [clip, setClip] = useState<(DayContent & { label: string }) | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(0);
   const editable = !readOnly && Boolean(onSaveDay);
@@ -204,13 +248,29 @@ export function Timesheet({
       const [profileId, date] = key.split("|");
       const meta = metaFor(profileId, date);
       const person = peopleById.get(profileId);
+      const zone = o.zone ?? (person && person.homeZone !== "jolly" ? person.homeZone : null);
+      if (o.segments) {
+        out.push(
+          ...o.segments.map((seg, i) => ({
+            profileId,
+            date,
+            start: seg.start,
+            end: seg.end,
+            breakMinutes: i === 0 ? (o.breakMinutes ?? 0) : 0,
+            zone,
+            backOffice: seg.backOffice,
+            departmentId: meta.departmentId,
+          })),
+        );
+        continue;
+      }
       out.push(
         ...shiftsFromMarks(
           o.marks,
           {
             profileId,
             date,
-            zone: o.zone ?? (person && person.homeZone !== "jolly" ? person.homeZone : null),
+            zone,
             departmentId: meta.departmentId,
             breakMinutes: meta.breakMinutes,
           },
@@ -315,7 +375,7 @@ export function Timesheet({
         const person = peopleById.get(profileId);
         const meta = metaRef.current(profileId, date);
         const defaultBo = person ? !person.countsForCoverage : false;
-        const segments = repaintedSegments(meta.original, o.marks).map((s) => ({
+        const segments = (o.segments ?? repaintedSegments(meta.original, o.marks)).map((s) => ({
           start: s.start,
           end: s.end,
           // null = valore predefinito del profilo: lo si scrive solo se diverso.
@@ -328,7 +388,9 @@ export function Timesheet({
             date,
             templateId: null,
             segments,
-            breakMinutes: repaintBreak(meta.breakMinutes, meta.original, segments.length),
+            breakMinutes: o.segments
+              ? (o.breakMinutes ?? 0)
+              : repaintBreak(meta.breakMinutes, meta.original, segments.length),
             departmentId: meta.departmentId,
             zone: o.zone ?? meta.zone,
             note: meta.note,
@@ -352,16 +414,36 @@ export function Timesheet({
   );
 
   const applyAndSave = useCallback(
-    (profileId: string, date: string, marks: SlotMark[], zone: Zone | null, debounceMs: number) => {
+    (
+      profileId: string,
+      date: string,
+      marks: SlotMark[],
+      zone: Zone | null,
+      debounceMs: number,
+      content?: DayContent,
+    ) => {
       const key = k(profileId, date);
-      if (repaintedSegments(metaFor(profileId, date).original, marks).length > MAX_SEGMENTS) {
+      // Una giornata scritta per intero e non ancora confermata dal server fa da base: se la
+      // si ritocca subito, orari esatti e pausa restano i suoi (e non quelli, ormai vecchi,
+      // dell'ultimo dato arrivato dal server).
+      const pending = overridesRef.current.get(key);
+      if (!content && pending?.segments) {
+        const segments = repaintedSegments(pending.segments, marks);
+        content = {
+          segments,
+          breakMinutes: repaintBreak(pending.breakMinutes ?? 0, pending.segments, segments.length),
+        };
+      }
+      const pieces = content?.segments ?? repaintedSegments(metaFor(profileId, date).original, marks);
+      if (pieces.length > MAX_SEGMENTS) {
         setMessage(`Al massimo ${MAX_SEGMENTS} fasce per giornata: riempi qualche vuoto.`);
         return;
       }
-      setOverrides((prev) => new Map(prev).set(key, { marks, zone }));
-      overridesRef.current = new Map(overridesRef.current).set(key, { marks, zone });
-      const pending = timers.current.get(key);
-      if (pending) clearTimeout(pending);
+      const next: Override = content ? { marks, zone, ...content } : { marks, zone };
+      setOverrides((prev) => new Map(prev).set(key, next));
+      overridesRef.current = new Map(overridesRef.current).set(key, next);
+      const timer = timers.current.get(key);
+      if (timer) clearTimeout(timer);
       if (debounceMs > 0) {
         timers.current.set(
           key,
@@ -429,8 +511,96 @@ export function Timesheet({
       dropOverride(k(prompt.profileId, prompt.date));
       return;
     }
-    applyAndSave(prompt.profileId, prompt.date, prompt.marks, zone, 0);
+    applyAndSave(prompt.profileId, prompt.date, prompt.marks, zone, 0, prompt.content);
   };
+
+  /** Scrive una giornata per intero (turno standard, colonna incollata o svuotata). */
+  const applyDay = useCallback(
+    (profileId: string, date: string, content: DayContent) => {
+      if (!editable) return;
+      const person = peopleById.get(profileId);
+      const key = k(profileId, date);
+      const marks = segmentsToMarkedSlots(content.segments);
+      const zone = overridesRef.current.get(key)?.zone ?? metaFor(profileId, date).zone;
+      // Per i jolly la prima scrittura della giornata chiede l'area.
+      if (person?.homeZone === "jolly" && !zone && content.segments.length > 0) {
+        setOverrides((prev) => new Map(prev).set(key, { marks, zone: null, ...content }));
+        setZonePrompt({ profileId, date, marks, content });
+        return;
+      }
+      applyAndSave(profileId, date, marks, zone, 0, content);
+    },
+    [editable, peopleById, metaFor, applyAndSave],
+  );
+
+  /** Com'è adesso una giornata (con le modifiche in attesa): quello che «Copia» mette da parte. */
+  const dayContent = useCallback(
+    (profileId: string, date: string): DayContent => {
+      const o = overridesRef.current.get(k(profileId, date));
+      const meta = metaFor(profileId, date);
+      if (o?.segments) return { segments: o.segments, breakMinutes: o.breakMinutes ?? 0 };
+      if (o) {
+        const segments = repaintedSegments(meta.original, o.marks);
+        return {
+          segments,
+          breakMinutes: repaintBreak(meta.breakMinutes, meta.original, segments.length),
+        };
+      }
+      return { segments: meta.original, breakMinutes: meta.breakMinutes };
+    },
+    [metaFor],
+  );
+
+  const columnLabel = useCallback(
+    (profileId: string, date: string) =>
+      `${peopleById.get(profileId)?.displayName ?? "—"} · ${WEEKDAYS[weekdayOf(date) - 1]} ${Number(date.slice(8, 10))}`,
+    [peopleById],
+  );
+
+  const selectColumn = useCallback((profileId: string, date: string) => {
+    setSelected((prev) =>
+      prev?.profileId === profileId && prev.date === date ? prev : { profileId, date },
+    );
+  }, []);
+
+  const quickShift = useCallback(
+    (profileId: string, date: string, slot: number) => {
+      const q = quickShiftFrom(slot, brush === "bo");
+      selectColumn(profileId, date);
+      applyDay(profileId, date, { segments: [q.segment], breakMinutes: q.breakMinutes });
+    },
+    [brush, applyDay, selectColumn],
+  );
+
+  const copyColumn = useCallback(
+    (profileId: string, date: string) => {
+      const content = dayContent(profileId, date);
+      selectColumn(profileId, date);
+      setClip({ ...content, label: columnLabel(profileId, date) });
+      setMessage(null);
+    },
+    [dayContent, selectColumn, columnLabel],
+  );
+
+  const clipRef = useRef(clip);
+  clipRef.current = clip;
+  const pasteColumn = useCallback(
+    (profileId: string, date: string) => {
+      const c = clipRef.current;
+      if (!c) {
+        setMessage("Prima copia una colonna: tocca il nome in cima alla colonna e poi «Copia».");
+        return;
+      }
+      selectColumn(profileId, date);
+      applyDay(profileId, date, { segments: c.segments, breakMinutes: c.breakMinutes });
+    },
+    [applyDay, selectColumn],
+  );
+
+  const clearColumn = useCallback(
+    (profileId: string, date: string) => applyDay(profileId, date, { segments: [], breakMinutes: 0 }),
+    [applyDay],
+  );
 
   const toggleBrush = useCallback(() => setBrush((b) => (b === "sale" ? "bo" : "sale")), []);
 
@@ -439,10 +609,14 @@ export function Timesheet({
   const maxWidth = tableWidth(columns.length, COL_WIDTH.personMax);
   const promptPerson = zonePrompt ? peopleById.get(zonePrompt.profileId) : undefined;
 
+  const selectedContent = selected ? dayContent(selected.profileId, selected.date) : null;
+  const selectedRange = selectedContent ? shiftRangeLabel(selectedContent.segments) : "";
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <div className="flex flex-wrap items-center gap-3">
+      {/* Strumenti sempre a portata di mano: il foglio è lungo, la barra resta in alto. */}
+      <div className="sticky top-0 z-20 -mx-1 flex flex-col gap-2 border-b border-line bg-background px-1 py-2">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           {editable ? (
             <div role="radiogroup" aria-label="Pennello" className="flex border border-foreground">
               {(
@@ -475,26 +649,82 @@ export function Timesheet({
               ))}
             </div>
           ) : null}
+          {editable ? (
+            <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-foreground"
+                checked={quickTap}
+                onChange={(e) => toggleQuickTap(e.target.checked)}
+              />
+              Un tocco = turno di 8 h + 1 h di pausa
+            </label>
+          ) : null}
           <p className="text-xs text-muted" aria-live="polite">
-            {saving > 0
-              ? "Salvataggio…"
-              : editable
-                ? "Clic e trascina per dipingere la presenza"
-                : ""}
+            {saving > 0 ? "Salvataggio…" : ""}
           </p>
         </div>
-        <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-          <Legend className="bg-shift">Vendita</Legend>
-          <Legend className="bg-shift-soft text-shift-ink hatch">Back office</Legend>
-          <Legend className="bg-danger/10">Ferie</Legend>
-          <Legend className="bg-success/10">Richiesta approvata</Legend>
-          {pendingRequests ? (
-            <Legend className="border-dashed border-success bg-success/5">In attesa</Legend>
-          ) : null}
-          <Legend className="bg-line/60">Altre assenze</Legend>
-          <Legend className="bg-surface">Fuori orario</Legend>
-        </ul>
+
+        {editable ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+            <span className="text-muted">
+              {selected ? (
+                <>
+                  Colonna:{" "}
+                  <strong className="font-semibold text-foreground">
+                    {columnLabel(selected.profileId, selected.date)}
+                  </strong>
+                  <span className="nums"> · {selectedRange || "vuota"}</span>
+                </>
+              ) : (
+                "Tocca un nome in cima a una colonna per copiarla, incollarla o svuotarla."
+              )}
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!selected}
+              onClick={() => selected && copyColumn(selected.profileId, selected.date)}
+            >
+              <Copy aria-hidden /> Copia
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!selected || !clip}
+              onClick={() => selected && pasteColumn(selected.profileId, selected.date)}
+            >
+              <ClipboardPaste aria-hidden /> Incolla
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!selected || !selectedRange}
+              onClick={() => selected && clearColumn(selected.profileId, selected.date)}
+            >
+              <Eraser aria-hidden /> Svuota
+            </Button>
+            {clip ? (
+              <span className="text-xs text-muted nums">
+                Copiata: {clip.label} ({shiftRangeLabel(clip.segments) || "vuota"}
+                {clip.breakMinutes ? ` · pausa ${clip.breakMinutes}'` : ""})
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
+
+      <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+        <Legend className="bg-shift">Vendita</Legend>
+        <Legend className="bg-shift-soft text-shift-ink hatch">Back office</Legend>
+        <Legend className="bg-danger/10">Ferie</Legend>
+        <Legend className="bg-success/10">Richiesta approvata</Legend>
+        {pendingRequests ? (
+          <Legend className="border-dashed border-success bg-success/5">In attesa</Legend>
+        ) : null}
+        <Legend className="bg-line/60">Altre assenze</Legend>
+        <Legend className="bg-surface">Fuori orario</Legend>
+      </ul>
 
       {message ? (
         <p role="alert" className="border-l-2 border-danger pl-3 text-sm text-danger">
@@ -578,6 +808,12 @@ export function Timesheet({
               brush={brush}
               onToggleBrush={toggleBrush}
               onCommit={onCommit}
+              quickTap={quickTap}
+              selectedId={selected?.date === day.date ? selected.profileId : null}
+              onSelect={selectColumn}
+              onQuickShift={quickShift}
+              onCopy={copyColumn}
+              onPaste={pasteColumn}
               violationsByDaySlot={violationsByDaySlot}
             />
           ))}
@@ -586,9 +822,15 @@ export function Timesheet({
 
       {editable ? (
         <p className="text-xs text-muted">
-          Tastiera: frecce per muoversi, <kbd className="nums">1</kbd> ora piena, <kbd>.</kbd> o{" "}
-          <kbd className="nums">5</kbd> mezz&apos;ora, <kbd>Canc</kbd> svuota l&apos;ora,{" "}
-          <kbd>B</kbd> alterna back office. I vuoti in mezzo al turno diventano la pausa.
+          Un tocco su una colonna vuota inserisce il turno di 8 ore con 1 ora di pausa a partire
+          da quell&apos;ora (si può disattivare qui sopra); trascinando si dipinge o si cancella
+          come prima. Per copiare una colonna tocca il nome in cima, poi «Copia», tocca il nome di
+          un&apos;altra colonna (anche di un altro giorno) e «Incolla». Tastiera: frecce per
+          muoversi, <kbd className="nums">8</kbd> turno di 8 ore, <kbd className="nums">1</kbd> ora
+          piena, <kbd>.</kbd> o <kbd className="nums">5</kbd> mezz&apos;ora, <kbd>Canc</kbd> svuota
+          l&apos;ora, <kbd>B</kbd> alterna back office, <kbd>Ctrl</kbd>+<kbd>C</kbd> /{" "}
+          <kbd>Ctrl</kbd>+<kbd>V</kbd> copia e incolla la colonna. I vuoti in mezzo al turno
+          diventano la pausa.
         </p>
       ) : null}
 

@@ -186,3 +186,24 @@ export function repaintedSegments(original: MarkedSegment[], marks: SlotMark[]):
     backOffice: s.backOffice,
   }));
 }
+
+/** Turno «standard» del foglio orario: 8 ore di lavoro più 1 ora di pausa (9 ore di presenza). */
+export const QUICK_SHIFT = { workHours: 8, breakMinutes: 60 } as const;
+
+/**
+ * Turno standard che comincia dalla mezza cella toccata: es. alle 10:00 → 10:00–19:00 con 60' di
+ * pausa. Se la fine del foglio (22:00) lo taglia, resta più corto; sotto le 6 ore niente pausa.
+ */
+export function quickShiftFrom(
+  slot: number,
+  backOffice = false,
+): { segment: MarkedSegment; breakMinutes: number } {
+  const span = (QUICK_SHIFT.workHours * 60 + QUICK_SHIFT.breakMinutes) / SLOT_MINUTES;
+  const from = Math.max(0, Math.min(Math.trunc(slot), SLOT_COUNT - 1));
+  const to = Math.min(from + span, SLOT_COUNT);
+  const presence = (to - from) * SLOT_MINUTES;
+  return {
+    segment: { start: slotTime(from), end: slotTime(to), backOffice },
+    breakMinutes: presence > 6 * 60 ? QUICK_SHIFT.breakMinutes : 0,
+  };
+}
