@@ -4,7 +4,7 @@
  */
 import { computeCoverage, coverageByHour, dailyTotals, type CoverageSlot } from "@/lib/coverage";
 import { weekNumber } from "@/lib/dates";
-import { toMinutes, weekdayOf } from "@/lib/domain/time";
+import { formatTimeCompact, toMinutes, weekdayOf } from "@/lib/domain/time";
 import type { DepartmentRef, Interval, PersonInput, ShiftInput, Zone } from "@/lib/domain/types";
 import { residualHoursByDay, totalContractHours } from "@/lib/hours";
 import { resolveBackOffice, resolveZone } from "@/lib/schedule/cells";
@@ -184,6 +184,8 @@ export type TimesheetDay = {
   cells: TimesheetHourCell[][];
   /** Assenza a giornata intera per colonna. */
   leaves: ({ fill: LeaveFill; label: string } | null)[];
+  /** Riga TURNO: l'orario scritto per colonna ("10–19", "9:30–13 · 14–18:30"; "" se non lavora). */
+  ranges: string[];
   /** Riga TOT: ore nette del giorno per colonna, più il totale del negozio. */
   tot: number[];
   total: number;
@@ -200,6 +202,14 @@ export type TimesheetModel = {
   contract: (number | null)[];
   days: TimesheetDay[];
 };
+
+/** Orario scritto di una giornata: "10–19", "9:30–13 · 14–18:30" (orari veri, anche ai quarti). */
+export function shiftRangeLabel(dayShifts: Pick<ShiftInput, "start" | "end">[]): string {
+  return [...dayShifts]
+    .sort((x, y) => x.start.localeCompare(y.start))
+    .map((x) => `${formatTimeCompact(x.start)}–${formatTimeCompact(x.end)}`)
+    .join(" · ");
+}
 
 const WEEKDAYS = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
 
@@ -262,6 +272,7 @@ export function buildTimesheetModel(input: {
         const leave = leaveByKey.get(`${p.id}|${date}`);
         return leave ? { fill: leaveFill(leave), label: leaveLabelAdmin(leave) } : null;
       }),
+      ranges: ordered.map((p) => shiftRangeLabel(dayInputs.filter((x) => x.profileId === p.id))),
       tot: ordered.map((p) => totals.byPerson[p.id] ?? 0),
       total: totals.total,
       indicators: coverageByHour(

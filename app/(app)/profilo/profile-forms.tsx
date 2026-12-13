@@ -89,8 +89,9 @@ export function ChangePinForm({ pinHint }: { pinHint: string }) {
   );
 }
 
+// Il sito è a fondo bianco per tutti; chi preferisce lo scuro lo sceglie qui (il vecchio valore
+// «sistema» vale come chiaro).
 const themes: { value: Theme; label: string }[] = [
-  { value: "sistema", label: "Sistema" },
   { value: "chiaro", label: "Chiaro" },
   { value: "scuro", label: "Scuro" },
 ];
@@ -109,17 +110,19 @@ export function ThemePicker({ current }: { current: Theme }) {
   }
 
   return (
-    <div role="radiogroup" aria-label="Tema" className="grid grid-cols-3 border border-foreground">
+    <div role="radiogroup" aria-label="Tema" className="grid grid-cols-2 border border-foreground">
       {themes.map((t) => (
         <button
           key={t.value}
           type="button"
           role="radio"
-          aria-checked={value === t.value}
+          aria-checked={(value === "scuro" ? "scuro" : "chiaro") === t.value}
           onClick={() => choose(t.value)}
           className={cn(
             "min-h-11 text-sm transition-colors not-last:border-r not-last:border-foreground",
-            value === t.value ? "bg-foreground text-background" : "hover:bg-surface",
+            (value === "scuro" ? "scuro" : "chiaro") === t.value
+              ? "bg-foreground text-background"
+              : "hover:bg-surface",
           )}
         >
           {t.label}

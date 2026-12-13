@@ -17,15 +17,22 @@ import {
 } from "./timesheet-model";
 
 const BLACK = "FF0A0A0A";
-const WHITE = "FFFFFFFF";
 const GREY_FILL = "FFE7E5E4";
 const SURFACE = "FFF5F5F4";
 const LINE = "FFD6D3D1";
 const MUTED = "FF57534E";
 const DANGER = "FFB42318";
-/** Tinte tenui (~12%) delle aree su bianco. */
-const VISTA_TINT = "FFDDE2E8";
-const SOLE_TINT = "FFF4ECE2";
+/** Tinte tenui delle aree su bianco (Vista azzurro, Sole arancione) e colore dei nomi. */
+const VISTA_TINT = "FFDCEBFA";
+const SOLE_TINT = "FFFDE9D4";
+const VISTA_INK = "FF0B6FC2";
+const SOLE_INK = "FFB85208";
+/** Ore di presenza: giallo (pieno = ora intera, chiaro = mezz'ora), back office a righe. */
+const SHIFT = "FFFFE14D";
+const SHIFT_SOFT = "FFFFF6C2";
+const SHIFT_INK = "FF7A5D00";
+const zoneInk = (zone: string | undefined) =>
+  zone === "vista" ? VISTA_INK : zone === "sole" ? SOLE_INK : BLACK;
 const LEAVE_FILL: Record<LeaveFill, string> = {
   ferie: "FFF6DEDC",
   request: "FFDAEDE3",
@@ -87,6 +94,7 @@ function addGridSheet(wb: ExcelJS.Workbook, grid: ScheduleGridModel) {
     for (const row of group.rows) {
       const xr = ws.getRow(r);
       xr.getCell(1).value = row.name;
+      xr.getCell(1).font = { bold: true, color: { argb: zoneInk(row.zone) } };
       row.cells.forEach((cell, i) => {
         const xc = xr.getCell(2 + i);
         xc.value = cell.text;
@@ -97,6 +105,10 @@ function addGridSheet(wb: ExcelJS.Workbook, grid: ScheduleGridModel) {
           xc.font = { color: { argb: MUTED }, italic: true };
         } else if (cell.tone === "closed") {
           xc.fill = solid(SURFACE);
+        } else if (cell.tone === "shift") {
+          // Le celle con un orario sono gialle.
+          xc.fill = solid(SHIFT_SOFT);
+          xc.font = { bold: true };
         }
       });
       if (grid.showHours && row.hours) {
@@ -140,17 +152,17 @@ function paintHourCell(cell: ExcelJS.Cell, value: 0 | 0.5 | 1, marks: [SlotMark,
     cell.fill = {
       type: "pattern",
       pattern: value === 1 ? "darkUp" : "lightUp",
-      fgColor: { argb: BLACK },
-      bgColor: { argb: WHITE },
+      fgColor: { argb: SHIFT_INK },
+      bgColor: { argb: SHIFT_SOFT },
     };
     cell.font = { size: 8, bold: true, color: { argb: BLACK } };
   } else if (value === 1) {
-    cell.fill = solid(BLACK);
-    cell.font = { size: 8, color: { argb: WHITE } };
+    cell.fill = solid(SHIFT);
+    cell.font = { size: 8, bold: true, color: { argb: BLACK } };
   } else {
-    // Mezz'ora: in Excel non si riempie mezza cella, quindi pieno grigio scuro con 0,5.
-    cell.fill = solid(MUTED);
-    cell.font = { size: 8, color: { argb: WHITE } };
+    // Mezz'ora: in Excel non si riempie mezza cella, quindi giallo chiaro con 0,5.
+    cell.fill = solid(SHIFT_SOFT);
+    cell.font = { size: 8, color: { argb: BLACK } };
   }
 }
 
@@ -204,7 +216,7 @@ function addWeekSheet(wb: ExcelJS.Workbook, model: TimesheetModel) {
     const a = r2.getCell(firstPerson + i);
     a.value = col.shortLabel;
     a.fill = solid(zoneTint(col.zone));
-    a.font = { bold: true, size: 7 };
+    a.font = { bold: true, size: 7, color: { argb: zoneInk(col.zone) } };
     a.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     a.border = box;
     const b = r3.getCell(firstPerson + i);

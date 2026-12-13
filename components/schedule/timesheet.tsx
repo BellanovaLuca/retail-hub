@@ -28,6 +28,7 @@ import { isFullDayLeave, leaveLabelAdmin } from "@/lib/schedule/view";
 import { repaintedSegments, type SlotMark } from "@/lib/shifts/slots";
 import { cn } from "@/lib/utils";
 import {
+  COL_WIDTH,
   tableWidth,
   TimesheetColGroup,
   TimesheetDay,
@@ -434,7 +435,8 @@ export function Timesheet({
   const toggleBrush = useCallback(() => setBrush((b) => (b === "sale" ? "bo" : "sale")), []);
 
   const contractTotal = totalContractHours(people);
-  const width = tableWidth(columns.length);
+  const minWidth = tableWidth(columns.length);
+  const maxWidth = tableWidth(columns.length, COL_WIDTH.personMax);
   const promptPerson = zonePrompt ? peopleById.get(zonePrompt.profileId) : undefined;
 
   return (
@@ -464,8 +466,8 @@ export function Timesheet({
                   <span
                     aria-hidden
                     className={cn(
-                      "inline-block size-3 border border-current",
-                      value === "sale" ? "bg-current" : "hatch",
+                      "inline-block size-3 border border-shift-ink",
+                      value === "sale" ? "bg-shift" : "bg-shift-soft text-shift-ink hatch",
                     )}
                   />
                   {label}
@@ -482,8 +484,8 @@ export function Timesheet({
           </p>
         </div>
         <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-          <Legend className="bg-foreground">Vendita</Legend>
-          <Legend className="hatch text-foreground">Back office</Legend>
+          <Legend className="bg-shift">Vendita</Legend>
+          <Legend className="bg-shift-soft text-shift-ink hatch">Back office</Legend>
           <Legend className="bg-danger/10">Ferie</Legend>
           <Legend className="bg-success/10">Richiesta approvata</Legend>
           {pendingRequests ? (
@@ -502,8 +504,8 @@ export function Timesheet({
 
       <div className="overflow-x-auto border-y border-line">
         <table
-          className="table-fixed border-collapse text-sm"
-          style={{ width }}
+          className="w-full table-fixed border-collapse text-sm"
+          style={{ minWidth, maxWidth }}
           aria-label={`Foglio orario della week ${weekNumber}`}
         >
           <TimesheetColGroup count={columns.length} />
@@ -523,11 +525,11 @@ export function Timesheet({
                   colSpan={g.people.length}
                   scope="colgroup"
                   className={cn(
-                    "border-l border-line py-1 text-center eyebrow",
+                    "border-l-2 border-l-foreground py-1 text-center eyebrow font-bold",
                     g.zone === "vista"
-                      ? "bg-vista/10"
+                      ? "bg-vista/15 text-vista-ink"
                       : g.zone === "sole"
-                        ? "bg-sole/10"
+                        ? "bg-sole/15 text-sole-ink"
                         : "bg-surface",
                   )}
                 >
@@ -538,7 +540,7 @@ export function Timesheet({
                 colSpan={5}
                 rowSpan={2}
                 scope="col"
-                className="border-l border-line px-2 text-right align-bottom text-xs text-muted"
+                className="border-l-2 border-l-foreground px-2 text-right align-bottom text-xs text-muted"
               >
                 Contratto
                 <span className="block font-display text-xl font-light text-foreground nums">
@@ -553,7 +555,7 @@ export function Timesheet({
                   <th
                     key={c.id}
                     scope="col"
-                    className="border-l border-line pb-1 text-center text-[0.625rem] font-normal text-muted nums"
+                    className="border-l border-line-strong pb-1 text-center text-[0.625rem] font-normal text-muted nums"
                     title={`${c.displayName}: ore di contratto`}
                   >
                     {h == null ? "—" : formatHours(h)}

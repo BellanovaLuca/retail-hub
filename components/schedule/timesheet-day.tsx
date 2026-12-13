@@ -11,6 +11,7 @@ import {
   emptyMarks,
   isSlotOutsideOpening,
   marksFromShifts,
+  shiftRangeLabel,
   shiftsFromMarks,
   TIMESHEET_HOURS,
   type LeaveFill,
@@ -54,7 +55,12 @@ type Drag = {
   mark: Exclude<SlotMark, null>;
 };
 
-export const COL_WIDTH = { date: 26, hour: 44, person: 44, indicator: 36 } as const;
+/**
+ * Larghezze in px. `person` è il MINIMO di una colonna persona: la tabella occupa tutta la
+ * larghezza disponibile e le colonne delle persone se la dividono in parti uguali (fino a
+ * `personMax`), così le sigle si leggono per intero e il foglio sta tutto nello schermo.
+ */
+export const COL_WIDTH = { date: 26, hour: 46, person: 56, personMax: 104, indicator: 34 } as const;
 const INDICATORS = [
   { key: "copOtt", label: "Cop. ott.", hint: "COP. OTT." },
   { key: "delta", label: "Delta", hint: "DELTA" },
@@ -73,13 +79,24 @@ const LEAVE_CLASS: Record<LeaveFill, string> = {
 const zoneTint = (zone: ZoneGroupId) =>
   zone === "vista" ? "bg-vista/10" : zone === "sole" ? "bg-sole/10" : "bg-surface";
 
+/** Nomi del Vista azzurri, del Sole arancioni; i jolly restano neri. */
+export const zoneInk = (zone: ZoneGroupId) =>
+  zone === "vista" ? "text-vista-ink" : zone === "sole" ? "text-sole-ink" : "text-foreground";
+
+/** Bordo sinistro di una colonna persona: più marcato dove comincia un'altra area. */
+const columnEdge = (columns: TimesheetColumn[], i: number) =>
+  i === 0 || columns[i - 1].zone !== columns[i].zone
+    ? "border-l-2 border-l-foreground"
+    : "border-l border-l-line-strong";
+
 export function TimesheetColGroup({ count }: { count: number }) {
   return (
     <colgroup>
       <col style={{ width: COL_WIDTH.date }} />
       <col style={{ width: COL_WIDTH.hour }} />
+      {/* Senza larghezza: le colonne delle persone si dividono lo spazio che resta. */}
       {Array.from({ length: count }, (_, i) => (
-        <col key={i} style={{ width: COL_WIDTH.person }} />
+        <col key={i} />
       ))}
       {INDICATORS.map((ind) => (
         <col key={ind.key} style={{ width: COL_WIDTH.indicator }} />
@@ -88,12 +105,10 @@ export function TimesheetColGroup({ count }: { count: number }) {
   );
 }
 
-export function tableWidth(count: number) {
+/** Larghezza minima (sotto, si scorre di lato) e massima (oltre, le colonne non si allargano più). */
+export function tableWidth(count: number, person: number = COL_WIDTH.person) {
   return (
-    COL_WIDTH.date +
-    COL_WIDTH.hour +
-    count * COL_WIDTH.person +
-    INDICATORS.length * COL_WIDTH.indicator
+    COL_WIDTH.date + COL_WIDTH.hour + count * person + INDICATORS.length * COL_WIDTH.indicator
   );
 }
 
@@ -322,7 +337,7 @@ export const TimesheetDay = memo(function TimesheetDay({
   // --- Rendering -----------------------------------------------------------------------------
 
   const violationFor = (slotIndex: number) => violationsByDaySlot?.(day.date, slotTime(slotIndex));
-  const rowCount = TIMESHEET_HOURS.length + 3;
+  const rowCount = TIMESHEET_HOURS.length + 4;
 
   return (
     <tbody
@@ -351,14 +366,16 @@ export const TimesheetDay = memo(function TimesheetDay({
         <th scope="col" className="px-1 text-left eyebrow text-[0.625rem]">
           Ora
         </th>
-        {columns.map((c) => (
+        {columns.map((c, i) => (
           <th
             key={c.id}
             scope="col"
             title={c.displayName}
             className={cn(
-              "truncate border-l border-line px-0.5 py-1 text-center text-[0.625rem] font-semibold tracking-wide",
+              "px-0.5 py-1 text-center text-[0.6875rem] leading-tight font-bold tracking-wide break-words",
+              columnEdge(columns, i),
               zoneTint(c.zone),
+              zoneInk(c.zone),
             )}
           >
             {c.shortLabel}
@@ -369,9 +386,10 @@ export const TimesheetDay = memo(function TimesheetDay({
             key={ind.key}
             scope="col"
             className={cn(
-              "border-l border-line px-0.5 text-center text-[0.5625rem] font-semibold tracking-wide uppercase",
-              ind.key === "vista" && "bg-vista/10",
-              ind.key === "sole" && "bg-sole/10",
+              "border-l border-line px-0.5 text-center text-[0.5625rem] font-semibold tracking-wide uppercase first-of-type:border-l-2",
+              ind.key === "copOtt" && "border-l-2 border-l-foreground",
+              ind.key === "vista" && "bg-vista/10 text-vista-ink",
+              ind.key === "sole" && "bg-sole/10 text-sole-ink",
             )}
           >
             {ind.label}
@@ -393,7 +411,8 @@ export const TimesheetDay = memo(function TimesheetDay({
                 v === null ? "Ore di contratto non indicate" : `Ore residue prima di ${day.label}`
               }
               className={cn(
-                "border-l border-line text-center text-xs font-semibold nums",
+                "text-center text-xs font-semibold nums",
+                columnEdge(columns, i),
                 v !== null && v < 0 ? "text-danger" : v === 0 ? "text-muted" : "",
               )}
             >
@@ -401,7 +420,38 @@ export const TimesheetDay = memo(function TimesheetDay({
             </td>
           );
         })}
-        <td colSpan={INDICATORS.length} className="border-l border-line" />
+        <td colSpan={INDICATORS.length} className="border-l-2 border-l-foreground" />
+      </tr>
+
+      {/* TURNO: l'orario scritto per esteso, così non serve seguire le righe fino alle ore. */}
+      <tr className="border-b border-line-strong">
+        <th scope="row" className="px-1 text-left text-[0.625rem] font-semibold tracking-wide">
+          TURNO
+        </th>
+        {columns.map((c, i) => {
+          const leave = day.leaves[i];
+          const text = shiftRangeLabel(inputs.filter((x) => x.profileId === c.id));
+          return (
+            <td
+              key={c.id}
+              title={text ? `${c.displayName}: ${text}` : leave?.label}
+              className={cn(
+                "px-0.5 py-0.5 text-center text-[0.6875rem] leading-tight font-semibold nums",
+                columnEdge(columns, i),
+                text ? "bg-shift-soft" : "text-subtle",
+              )}
+            >
+              {text
+                ? text.split(" · ").map((part) => (
+                    <span key={part} className="block whitespace-nowrap">
+                      {part}
+                    </span>
+                  ))
+                : ""}
+            </td>
+          );
+        })}
+        <td colSpan={INDICATORS.length} className="border-l-2 border-l-foreground" />
       </tr>
 
       {TIMESHEET_HOURS.map((hour, h) => {
@@ -431,7 +481,12 @@ export const TimesheetDay = memo(function TimesheetDay({
               return (
                 <td
                   key={c.id}
-                  className={cn("border-l border-line p-0", leave && LEAVE_CLASS[leave.fill])}
+                  // Margine ai lati: le colonne restano staccate una dall'altra.
+                  className={cn(
+                    "px-[3px] py-0",
+                    columnEdge(columns, col),
+                    leave && LEAVE_CLASS[leave.fill],
+                  )}
                 >
                   {[first, first + 1].map((slot) => (
                     <HalfCell
@@ -466,6 +521,7 @@ export const TimesheetDay = memo(function TimesheetDay({
                   title={title}
                   className={cn(
                     "border-l border-line text-center text-xs nums",
+                    it.key === "copOtt" && "border-l-2 border-l-foreground",
                     outsideHour && "bg-surface text-subtle",
                     it.key === "copOtt" && !ind.copOtt && !outsideHour && "text-danger",
                     bad && "bg-danger/8 text-danger",
@@ -498,7 +554,8 @@ export const TimesheetDay = memo(function TimesheetDay({
               key={c.id}
               title={leave?.label}
               className={cn(
-                "truncate border-l border-line px-0.5 py-1 text-center text-xs font-semibold nums",
+                "truncate px-0.5 py-1 text-center text-xs font-semibold nums",
+                columnEdge(columns, i),
                 leave && LEAVE_CLASS[leave.fill],
                 leave && "text-[0.5625rem] font-normal text-muted uppercase",
               )}
@@ -509,7 +566,7 @@ export const TimesheetDay = memo(function TimesheetDay({
         })}
         <td
           colSpan={INDICATORS.length}
-          className="border-l border-line px-2 text-right text-xs nums"
+          className="border-l-2 border-l-foreground px-2 text-right text-xs nums"
           title="Ore del negozio nel giorno"
         >
           <span className="text-muted">Tot. </span>
@@ -534,7 +591,7 @@ type HalfCellProps = {
   onFocus: (pos: { col: number; slot: number }) => void;
 };
 
-/** Una mezza cella da 30': nero pieno = vendita, righe diagonali = back office. */
+/** Una mezza cella da 30': giallo pieno = vendita, giallo chiaro a righe = back office. */
 const HalfCell = memo(function HalfCell({
   id,
   date,
@@ -564,14 +621,10 @@ const HalfCell = memo(function HalfCell({
         "relative block h-[11px] w-full focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground focus-visible:outline-solid",
         slot % 2 === 1 && "border-b border-dotted border-line",
         !readOnly && "cursor-crosshair touch-none",
-        mark === "sale" && "bg-foreground",
-        mark === "bo" && "bg-background hatch text-foreground",
+        mark === "sale" && "bg-shift",
+        mark === "bo" && "bg-shift-soft hatch text-shift-ink",
         !mark && outside && !leave && "bg-surface",
-        mark === "sale" && focusRingInverse,
       )}
     />
   );
 });
-
-/** Sul nero pieno il contorno nero non si vede: lo si rende con il colore dello sfondo. */
-const focusRingInverse = "focus-visible:outline-background";
