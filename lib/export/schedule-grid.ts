@@ -39,6 +39,8 @@ export type ScheduleGridModel = {
     rows: {
       id: string;
       name: string;
+      /** Area di base: il nome si stampa azzurro (Vista) o arancione (Sole). */
+      zone?: "vista" | "sole" | "jolly";
       cells: { text: string; tone: GridCellTone }[];
       hours: string | null;
     }[];
@@ -90,6 +92,7 @@ export function buildAdminGridModel(input: {
     rows: g.people.map((p) => ({
       id: p.id,
       name: p.displayName,
+      zone: p.homeZone,
       cells: columns.map((col) => {
         const k = key(p.id, col.date);
         const dayShifts = byDay.get(k) ?? [];
@@ -171,6 +174,7 @@ export function buildPublishedGridModel(input: {
     rows: g.people.map((p) => ({
       id: p.id,
       name: p.displayName,
+      zone: p.homeZone,
       cells: columns.map((col) => {
         const k = key(p.id, col.date);
         const list = byDay.get(k) ?? [];

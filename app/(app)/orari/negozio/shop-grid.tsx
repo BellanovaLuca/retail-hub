@@ -120,6 +120,13 @@ export function ShopGrid({
               : undefined,
           groupId: g.id,
           accentColor: p.color ?? undefined,
+          // Nomi del Vista azzurri, del Sole arancioni (i jolly restano neri).
+          labelClassName:
+            p.homeZone === "vista"
+              ? "text-vista-ink font-semibold"
+              : p.homeZone === "sole"
+                ? "text-sole-ink font-semibold"
+                : undefined,
         })),
       ),
     [groups, deptName],
@@ -138,6 +145,9 @@ export function ShopGrid({
           shaded: isWeekend(d) || Boolean(holiday),
           // Un po' più larga: «10–19 · Assente 2 h» deve leggersi per intero.
           width: 148,
+          minWidth: 104,
+          // Colonne ben distinte: riga verticale marcata tra un giorno e l'altro.
+          className: "border-r-muted",
         };
       }),
     [days, today, holidayByDate],
@@ -168,8 +178,13 @@ export function ShopGrid({
         };
       }
       if (leave)
-        return { title: `In turno, ${leavePublicText(leave.kind, leave.hours).toLowerCase()}` };
+        return {
+          className: "bg-shift-soft",
+          title: `In turno, ${leavePublicText(leave.kind, leave.hours).toLowerCase()}`,
+        };
       if (list.some((s) => s.is_absence)) return { tone: "muted" };
+      // Le celle con un orario sono gialle, come nel foglio degli orari.
+      if (work.length) return { className: "bg-shift-soft" };
       return undefined;
     },
     [byDay, leaveByDay],
@@ -262,6 +277,9 @@ export function ShopGrid({
           getCellState={getCellState}
           footerRows={footerRows}
           rowHeaderLabel="Persona"
+          fitColumns
+          // Tutte le persone a schermo: niente scorrimento interno alla griglia.
+          className="[--grid-max-height:none]"
           highlightRowId={highlightMe ? me : undefined}
           onRowHeaderClick={(id) => router.push(`/persone/${id}`)}
         />
@@ -354,10 +372,18 @@ function DayView({
         {working.map(({ person, list, leave }) => (
           <li key={person.id} className={cn("py-3", person.id === me && "bg-surface")}>
             <div className="mb-1.5 flex items-center justify-between text-sm">
-              <span className="font-medium">{person.displayName}</span>
+              <span
+                className={cn(
+                  "font-semibold",
+                  person.homeZone === "vista" && "text-vista-ink",
+                  person.homeZone === "sole" && "text-sole-ink",
+                )}
+              >
+                {person.displayName}
+              </span>
               <span className="text-muted nums">{shopCellText(list, leave)}</span>
             </div>
-            <div className="relative h-2 bg-surface" aria-hidden>
+            <div className="relative h-3 border border-line-strong bg-background" aria-hidden>
               {list.map((s) => {
                 const start = Math.max(toMinutes(s.start_time!), TIMELINE_FROM);
                 const end = Math.min(toMinutes(s.end_time!), TIMELINE_TO);
@@ -367,7 +393,7 @@ function DayView({
                     key={s.id}
                     className={cn(
                       "absolute inset-y-0",
-                      s.is_back_office ? "hatch text-foreground" : "bg-foreground",
+                      s.is_back_office ? "bg-shift-soft text-shift-ink hatch" : "bg-shift",
                     )}
                     style={{
                       left: `${((start - TIMELINE_FROM) / span) * 100}%`,

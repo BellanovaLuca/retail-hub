@@ -6,6 +6,8 @@ export type GridColumn = {
   sublabel?: string;
   /** Larghezza in px (default: 72 compatto, 96 comodo). */
   width?: number;
+  /** Con `fitColumns`: larghezza minima sotto cui la colonna non si stringe (default: `width`). */
+  minWidth?: number;
   /** Oggi: bordo nero superiore spesso. */
   highlight?: boolean;
   /** Weekend e festivi: leggermente ombreggiati. */
@@ -21,6 +23,8 @@ export type GridRow = {
   groupId?: string;
   /** Bordo sinistro sottile col colore personale. */
   accentColor?: string;
+  /** Classi per il nome nell'intestazione di riga (es. colore dell'area). */
+  labelClassName?: string;
   /** Classi aggiuntive per le celle di questa riga. */
   className?: string;
 };
@@ -110,6 +114,11 @@ export type SpreadsheetGridProps = {
   onRowHeaderClick?: (rowId: string) => void;
   /** "Evidenzia me". */
   highlightRowId?: string;
+  /**
+   * Le colonne si dividono in parti uguali la larghezza disponibile (mai sotto `minWidth`, mai
+   * oltre una volta e mezza `width`): la tabella sta tutta nello schermo senza scorrere di lato.
+   */
+  fitColumns?: boolean;
   ariaLabel: string;
   className?: string;
 };

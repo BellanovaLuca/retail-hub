@@ -258,7 +258,7 @@ describe("export Excel", () => {
     expect((paola09.fill as ExcelJS.FillPattern).pattern).toBe("darkUp");
     const fra10 = week.getCell(5 + 3, 4);
     expect(fra10.value).toBe(1);
-    expect((fra10.fill as ExcelJS.FillPattern).fgColor?.argb).toBe("FF0A0A0A");
+    expect((fra10.fill as ExcelJS.FillPattern).fgColor?.argb).toBe("FFFFE14D");
     expect(week.getCell(5 + 7, 3).value).toBe(0.5); // Paola 14:00–14:30
     // Indicatori alle 12: COP. OTT. ✓, DELTA 4, TESTE 4, Vista 2, Sole 2.
     const ind = (c: number) => week.getCell(5 + 5, 7 + c).value;

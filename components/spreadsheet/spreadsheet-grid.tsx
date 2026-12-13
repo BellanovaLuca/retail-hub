@@ -137,6 +137,7 @@ export function SpreadsheetGrid({
   renderMobileEditor,
   onRowHeaderClick,
   highlightRowId,
+  fitColumns = false,
   ariaLabel,
   className,
 }: SpreadsheetGridProps) {
@@ -197,7 +198,17 @@ export function SpreadsheetGrid({
     return tops;
   }, [lines]);
 
-  const widths = React.useMemo(() => columns.map(m.colW), [columns, m]);
+  // Larghezza utile del riquadro (solo con `fitColumns`): le colonne se la dividono.
+  const [availW, setAvailW] = React.useState<number | null>(null);
+  const widths = React.useMemo(() => {
+    const base = columns.map(m.colW);
+    if (!fitColumns || availW === null || columns.length === 0) return base;
+    const share = Math.floor((availW - m.rowHeaderW) / columns.length);
+    return columns.map((col, i) => {
+      const min = Math.min(base[i], col.minWidth ?? base[i]);
+      return Math.max(min, Math.min(share, Math.round(base[i] * 1.5)));
+    });
+  }, [columns, m, fitColumns, availW]);
   const colLeft = React.useMemo(() => {
     const lefts: number[] = [];
     let x = m.rowHeaderW;
@@ -244,6 +255,16 @@ export function SpreadsheetGrid({
   const pendingFocus = React.useRef(false);
   const undoStack = React.useRef<HistoryEntry[]>([]);
   const redoStack = React.useRef<HistoryEntry[]>([]);
+
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (!fitColumns || !el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setAvailW(el.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [fitColumns]);
 
   React.useEffect(() => {
     if (!notice) return;
@@ -874,6 +895,7 @@ export function SpreadsheetGrid({
                     className={cn(
                       "absolute top-0 flex h-full flex-col items-center justify-end overflow-hidden border-r border-b border-line border-b-line-strong px-1 pb-1.5 text-center whitespace-nowrap",
                       col.shaded && "bg-surface",
+                      col.className,
                       col.highlight && "border-t-[3px] border-t-foreground",
                     )}
                     style={{ left: colLeft[c], width: widths[c] }}
@@ -1066,6 +1088,7 @@ export function SpreadsheetGrid({
                         className={cn(
                           "absolute top-0 flex h-full items-center justify-center overflow-hidden border-r border-b border-line px-1 text-xs whitespace-nowrap text-muted",
                           col.shaded && "bg-surface/60",
+                          col.className,
                           f.cellClassName?.(col.id),
                         )}
                         style={{ left: colLeft[c], width: widths[c] }}
@@ -1130,6 +1153,7 @@ const RowHeader = React.memo(function RowHeader({
         className={cn(
           "max-w-full shrink-0 truncate",
           highlighted ? "font-semibold" : "font-medium",
+          row.labelClassName,
         )}
       >
         {row.label}
@@ -1156,7 +1180,7 @@ const RowHeader = React.memo(function RowHeader({
         <button
           type="button"
           onClick={() => onClick(row.id)}
-          className="flex h-full w-full min-w-0 items-baseline gap-2 px-3 text-left hover:underline"
+          className="flex h-full w-full min-w-0 items-center gap-2 px-3 text-left hover:underline"
         >
           {content}
         </button>

@@ -4,7 +4,10 @@
  *
  * - `renderGridPdf`: A4 orizzontale, griglia persone × giorni (stampa per la bacheca).
  * - `renderWeekPdf`: A4 verticale, UNA pagina per settimana, come i fogli "Week 39/40":
- *   7 blocchi giorno, mezze celle nere (back office a righe), righe ORARIO/TOT, indicatori.
+ *   7 blocchi giorno, mezze celle gialle (back office a righe), righe ORARIO/TURNO/TOT, indicatori.
+ *
+ * Leggibilità (richiesta del 13/12/2026): colonne separate da righe marcate, ore di presenza in
+ * giallo, nomi del Vista azzurri e del Sole arancioni, orario scritto per esteso.
  */
 import {
   Document,
@@ -33,10 +36,18 @@ const C = {
   surface: "#F5F5F4",
   line: "#D6D3D1",
   lineStrong: "#A8A29E",
+  /** Righe verticali tra le colonne: ben visibili anche in fotocopia. */
+  column: "#57534E",
   muted: "#57534E",
   danger: "#B42318",
-  vista: "#DDE2E8",
-  sole: "#F4ECE2",
+  vista: "#DCEBFA",
+  sole: "#FDE9D4",
+  vistaInk: "#0B6FC2",
+  soleInk: "#B85208",
+  /** Ore di presenza. */
+  shift: "#FFE14D",
+  shiftSoft: "#FFF6C2",
+  shiftInk: "#7A5D00",
 };
 
 const LEAVE_BG: Record<LeaveFill, string> = {
@@ -49,37 +60,47 @@ const LEAVE_BG: Record<LeaveFill, string> = {
 const zoneBg = (zone: string) =>
   zone === "vista" ? C.vista : zone === "sole" ? C.sole : C.surface;
 
+/** Nomi del Vista azzurri, del Sole arancioni; i jolly restano neri. */
+const zoneInk = (zone: string | undefined) =>
+  zone === "vista" ? C.vistaInk : zone === "sole" ? C.soleInk : C.black;
+
 // ---------------------------------------------------------------------------------------------
 // Griglia persone × giorni (A4 orizzontale)
 // ---------------------------------------------------------------------------------------------
 
 const g = StyleSheet.create({
-  page: { padding: 28, fontFamily: "Helvetica", fontSize: 8, color: C.black },
+  page: { padding: 28, fontFamily: "Helvetica", fontSize: 9.5, color: C.black },
   head: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
   brand: { fontSize: 7, letterSpacing: 1.5, color: C.muted, marginBottom: 4 },
   title: { fontSize: 22, fontFamily: "Helvetica" },
   subtitle: { fontSize: 8, color: C.muted, marginTop: 2 },
   table: { marginTop: 14, borderTopWidth: 1, borderTopColor: C.black },
-  row: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: C.line, minHeight: 15 },
-  headerRow: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.black },
+  row: {
+    flexDirection: "row",
+    borderBottomWidth: 0.6,
+    borderBottomColor: C.lineStrong,
+    minHeight: 21,
+  },
+  headerRow: { flexDirection: "row", borderBottomWidth: 1.2, borderBottomColor: C.black },
   groupRow: { backgroundColor: C.surface, paddingVertical: 3, paddingHorizontal: 4 },
   groupLabel: { fontSize: 6.5, letterSpacing: 1, color: C.muted, fontFamily: "Helvetica-Bold" },
   name: { paddingHorizontal: 4, paddingVertical: 3, justifyContent: "center" },
   cell: {
     paddingHorizontal: 3,
     paddingVertical: 3,
-    borderLeftWidth: 0.5,
-    borderLeftColor: C.line,
+    // Riga verticale marcata tra una colonna e l'altra.
+    borderLeftWidth: 0.9,
+    borderLeftColor: C.column,
     alignItems: "center",
     justifyContent: "center",
   },
-  th: { fontSize: 6.5, letterSpacing: 0.8, color: C.muted, fontFamily: "Helvetica-Bold" },
-  thSub: { fontSize: 6.5, color: C.muted },
+  th: { fontSize: 8, letterSpacing: 0.8, color: C.black, fontFamily: "Helvetica-Bold" },
+  thSub: { fontSize: 7.5, color: C.muted },
   footer: {
     flexDirection: "row",
-    minHeight: 14,
-    borderBottomWidth: 0.5,
-    borderBottomColor: C.line,
+    minHeight: 16,
+    borderBottomWidth: 0.6,
+    borderBottomColor: C.lineStrong,
   },
   printed: { position: "absolute", bottom: 14, left: 28, right: 28, fontSize: 6, color: C.muted },
 });
@@ -105,13 +126,13 @@ function GridDocument({ model, printedAt }: { model: ScheduleGridModel; printedA
               <Text style={g.th}>PERSONA</Text>
             </View>
             {model.days.map((d) => (
-              <View key={d.date} style={[g.cell, { width: dayW, borderLeftWidth: 0 }]}>
+              <View key={d.date} style={[g.cell, { width: dayW }]}>
                 <Text style={g.th}>{d.label.toUpperCase()}</Text>
                 <Text style={g.thSub}>{d.sublabel}</Text>
               </View>
             ))}
             {model.showHours ? (
-              <View style={[g.cell, { width: hoursW, borderLeftWidth: 0 }]}>
+              <View style={[g.cell, { width: hoursW }]}>
                 <Text style={g.th}>ORE</Text>
               </View>
             ) : null}
@@ -125,7 +146,9 @@ function GridDocument({ model, printedAt }: { model: ScheduleGridModel; printedA
               {group.rows.map((row) => (
                 <View key={row.id} style={g.row}>
                   <View style={[g.name, { width: nameW }]}>
-                    <Text>{row.name}</Text>
+                    <Text style={{ fontFamily: "Helvetica-Bold", color: zoneInk(row.zone) }}>
+                      {row.name}
+                    </Text>
                   </View>
                   {row.cells.map((cell, i) => (
                     <View
@@ -135,16 +158,26 @@ function GridDocument({ model, printedAt }: { model: ScheduleGridModel; printedA
                         { width: dayW },
                         cell.tone === "absence" ? { backgroundColor: "#E7E5E4" } : {},
                         cell.tone === "closed" ? { backgroundColor: C.surface } : {},
+                        // Le celle con un orario sono gialle.
+                        cell.tone === "shift" ? { backgroundColor: C.shiftSoft } : {},
                       ]}
                     >
-                      <Text style={cell.tone === "absence" ? { color: C.muted } : {}}>
+                      <Text
+                        style={
+                          cell.tone === "absence"
+                            ? { color: C.muted }
+                            : cell.tone === "shift"
+                              ? { fontFamily: "Helvetica-Bold" }
+                              : {}
+                        }
+                      >
                         {cell.text}
                       </Text>
                     </View>
                   ))}
                   {model.showHours ? (
                     <View style={[g.cell, { width: hoursW }]}>
-                      <Text style={{ fontSize: 7, color: C.muted }}>{row.hours ?? ""}</Text>
+                      <Text style={{ fontSize: 8, color: C.muted }}>{row.hours ?? ""}</Text>
                     </View>
                   ) : null}
                 </View>
@@ -160,7 +193,7 @@ function GridDocument({ model, printedAt }: { model: ScheduleGridModel; printedA
               {f.cells.map((v, i) => (
                 <View
                   key={model.days[i].date}
-                  style={[g.cell, { width: dayW, borderLeftWidth: 0 }]}
+                  style={[g.cell, { width: dayW }]}
                 >
                   <Text style={{ fontFamily: "Helvetica-Bold" }}>{v}</Text>
                 </View>
@@ -186,8 +219,10 @@ const MARGIN = 12;
 const DATE_W = 10;
 const HOUR_W = 16;
 const IND_W = 14;
-const HALF_H = 3.15;
+const HALF_H = 2.95;
 const LABEL_ROW_H = 6.2;
+/** Margine ai lati della colonna: le ore gialle non toccano le righe verticali. */
+const GUTTER = 1.1;
 
 const w = StyleSheet.create({
   page: { padding: MARGIN, fontFamily: "Helvetica", fontSize: 5, color: C.black },
@@ -201,7 +236,15 @@ function Hatch({ width, height }: { width: number; height: number }) {
   const lines = [];
   for (let x = -height; x < width; x += 2.2) {
     lines.push(
-      <Line key={x} x1={x} y1={height} x2={x + height} y2={0} stroke={C.black} strokeWidth={0.4} />,
+      <Line
+        key={x}
+        x1={x}
+        y1={height}
+        x2={x + height}
+        y2={0}
+        stroke={C.shiftInk}
+        strokeWidth={0.4}
+      />,
     );
   }
   return (
@@ -239,18 +282,30 @@ function HalfCell({
   bg: string;
   bottom: boolean;
 }) {
+  const inner = width - 2 * GUTTER;
   return (
     <View
       style={{
         width,
         height: HALF_H,
-        backgroundColor: mark === "sale" ? C.black : bg,
+        backgroundColor: bg,
         borderBottomWidth: bottom ? 0.3 : 0,
-        borderBottomColor: C.line,
-        position: "relative",
+        borderBottomColor: C.lineStrong,
+        paddingHorizontal: GUTTER,
       }}
     >
-      {mark === "bo" ? <Hatch width={width} height={HALF_H} /> : null}
+      {mark ? (
+        <View
+          style={{
+            width: inner,
+            height: HALF_H,
+            backgroundColor: mark === "sale" ? C.shift : C.shiftSoft,
+            position: "relative",
+          }}
+        >
+          {mark === "bo" ? <Hatch width={inner} height={HALF_H} /> : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -260,6 +315,15 @@ function WeekDocument({ model }: { model: TimesheetModel }) {
   const personW = (PAGE_W - 2 * MARGIN - DATE_W - HOUR_W - 5 * IND_W) / n;
   const indicatorsW = 5 * IND_W;
   const border = { borderRightWidth: 0.3, borderRightColor: C.line };
+  /** Bordo sinistro di una colonna persona: più spesso dove comincia un'altra area. */
+  const edge = (i: number) => {
+    const first = i === 0 || model.columns[i - 1].zone !== model.columns[i].zone;
+    return {
+      borderLeftWidth: first ? 0.9 : 0.5,
+      borderLeftColor: first ? C.black : C.column,
+    };
+  };
+  const indicatorsEdge = { borderLeftWidth: 0.9, borderLeftColor: C.black };
 
   return (
     <Document title={`Week ${model.weekNumber}`} author="Portale Staff Cordusio">
@@ -269,7 +333,7 @@ function WeekDocument({ model }: { model: TimesheetModel }) {
         <View wrap={false}>
           {/* Intestazione: numero settimana, aree, sigle, ore di contratto. */}
           <View style={w.row}>
-            <View style={[w.center, { width: DATE_W + HOUR_W, height: 18 }]}>
+            <View style={[w.center, { width: DATE_W + HOUR_W, height: 19 }]}>
               <Text style={[w.bold, { fontSize: 12 }]}>{model.weekNumber}</Text>
             </View>
             <View>
@@ -279,30 +343,40 @@ function WeekDocument({ model }: { model: TimesheetModel }) {
                     key={grp.zone}
                     style={[
                       w.center,
-                      { width: grp.span * personW, height: 6, backgroundColor: zoneBg(grp.zone) },
+                      {
+                        width: grp.span * personW,
+                        height: 6,
+                        backgroundColor: zoneBg(grp.zone),
+                        borderLeftWidth: 0.9,
+                        borderLeftColor: C.black,
+                      },
                     ]}
                   >
-                    <Text style={[w.cellText, w.bold]}>{grp.label.toUpperCase()}</Text>
-                  </View>
-                ))}
-              </View>
-              <View style={w.row}>
-                {model.columns.map((col) => (
-                  <View
-                    key={col.id}
-                    style={[
-                      w.center,
-                      border,
-                      { width: personW, height: 7, backgroundColor: zoneBg(col.zone) },
-                    ]}
-                  >
-                    <Text style={[w.cellText, w.bold, { fontSize: 4.6 }]}>{col.shortLabel}</Text>
+                    <Text style={[w.cellText, w.bold, { color: zoneInk(grp.zone) }]}>
+                      {grp.label.toUpperCase()}
+                    </Text>
                   </View>
                 ))}
               </View>
               <View style={w.row}>
                 {model.columns.map((col, i) => (
-                  <View key={col.id} style={[w.center, { width: personW, height: 5 }]}>
+                  <View
+                    key={col.id}
+                    style={[
+                      w.center,
+                      edge(i),
+                      { width: personW, height: 8, backgroundColor: zoneBg(col.zone) },
+                    ]}
+                  >
+                    <Text style={[w.cellText, w.bold, { fontSize: 5.6, color: zoneInk(col.zone) }]}>
+                      {col.shortLabel}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+              <View style={w.row}>
+                {model.columns.map((col, i) => (
+                  <View key={col.id} style={[w.center, edge(i), { width: personW, height: 5 }]}>
                     <Text style={[w.cellText, { color: C.muted, fontSize: 4.5 }]}>
                       {model.contract[i] ?? ""}
                     </Text>
@@ -310,7 +384,7 @@ function WeekDocument({ model }: { model: TimesheetModel }) {
                 ))}
               </View>
             </View>
-            <View style={{ width: indicatorsW }}>
+            <View style={[{ width: indicatorsW }, indicatorsEdge]}>
               <View style={[w.center, { height: 6 }]}>
                 <Text style={[w.cellText, w.bold]}>{formatHours(model.contractTotal)} h</Text>
               </View>
@@ -323,7 +397,7 @@ function WeekDocument({ model }: { model: TimesheetModel }) {
                       border,
                       {
                         width: IND_W,
-                        height: 7,
+                        height: 8,
                         backgroundColor: i === 3 ? C.vista : i === 4 ? C.sole : C.white,
                       },
                     ]}
@@ -373,10 +447,10 @@ function WeekDocument({ model }: { model: TimesheetModel }) {
                 {/* ORARIO */}
                 <View style={[w.row, { height: LABEL_ROW_H, borderBottomWidth: 0.4 }]}>
                   <View style={[{ width: HOUR_W, justifyContent: "center", paddingLeft: 1 }]}>
-                    <Text style={[w.cellText, w.bold, { fontSize: 4.4 }]}>ORARIO</Text>
+                    <Text style={[w.cellText, w.bold, { fontSize: 3.9 }]}>ORARIO</Text>
                   </View>
                   {day.residual.map((v, i) => (
-                    <View key={i} style={[w.center, border, { width: personW }]}>
+                    <View key={i} style={[w.center, edge(i), { width: personW }]}>
                       <Text
                         style={[
                           w.cellText,
@@ -390,7 +464,37 @@ function WeekDocument({ model }: { model: TimesheetModel }) {
                       </Text>
                     </View>
                   ))}
-                  <View style={{ width: indicatorsW }} />
+                  <View style={[{ width: indicatorsW }, indicatorsEdge]} />
+                </View>
+
+                {/* TURNO: l'orario scritto per esteso. */}
+                <View style={[w.row, { height: LABEL_ROW_H, borderBottomWidth: 0.4 }]}>
+                  <View style={[{ width: HOUR_W, justifyContent: "center", paddingLeft: 1 }]}>
+                    <Text style={[w.cellText, w.bold, { fontSize: 3.9 }]}>TURNO</Text>
+                  </View>
+                  {day.ranges.map((text, i) => (
+                    <View
+                      key={i}
+                      style={[
+                        w.center,
+                        edge(i),
+                        { width: personW },
+                        text ? { backgroundColor: C.shiftSoft } : {},
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          w.cellText,
+                          w.bold,
+                          // I turni spezzati hanno un testo più lungo: carattere più piccolo.
+                          { fontSize: text.length > 14 ? 3.4 : text.length > 9 ? 4.2 : 5 },
+                        ]}
+                      >
+                        {text}
+                      </Text>
+                    </View>
+                  ))}
+                  <View style={[{ width: indicatorsW }, indicatorsEdge]} />
                 </View>
 
                 {/* Ore 07–22 */}
@@ -415,16 +519,16 @@ function WeekDocument({ model }: { model: TimesheetModel }) {
                               ? C.surface
                               : C.white;
                         return (
-                          <View key={i} style={[border, { width: personW }]}>
+                          <View key={i} style={[edge(i), { width: personW }]}>
                             <HalfCell
                               mark={leave ? null : cell.marks[0]}
-                              width={personW - 0.3}
+                              width={personW - edge(i).borderLeftWidth}
                               bg={bgFor(h * 2)}
                               bottom={false}
                             />
                             <HalfCell
                               mark={leave ? null : cell.marks[1]}
-                              width={personW - 0.3}
+                              width={personW - edge(i).borderLeftWidth}
                               bg={bgFor(h * 2 + 1)}
                               bottom
                             />
@@ -437,11 +541,12 @@ function WeekDocument({ model }: { model: TimesheetModel }) {
                           style={[
                             w.center,
                             border,
+                            i === 0 ? indicatorsEdge : {},
                             {
                               width: IND_W,
                               height: HALF_H * 2,
                               borderBottomWidth: 0.3,
-                              borderBottomColor: C.line,
+                              borderBottomColor: C.lineStrong,
                             },
                           ]}
                         >
@@ -473,7 +578,7 @@ function WeekDocument({ model }: { model: TimesheetModel }) {
                         key={i}
                         style={[
                           w.center,
-                          border,
+                          edge(i),
                           { width: personW },
                           leave ? { backgroundColor: LEAVE_BG[leave.fill] } : {},
                         ]}
@@ -484,7 +589,7 @@ function WeekDocument({ model }: { model: TimesheetModel }) {
                       </View>
                     );
                   })}
-                  <View style={[w.center, { width: indicatorsW }]}>
+                  <View style={[w.center, indicatorsEdge, { width: indicatorsW }]}>
                     <Text style={[w.cellText, w.bold]}>{formatHours(day.total)}</Text>
                   </View>
                 </View>

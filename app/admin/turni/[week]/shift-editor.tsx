@@ -222,6 +222,13 @@ export function ShiftEditor(props: EditorProps) {
             sublabel: others.length ? `+ ${others.join(", ")}` : undefined,
             groupId: g.id,
             accentColor: p.color ?? undefined,
+            // Nomi del Vista azzurri, del Sole arancioni (i jolly restano neri).
+            labelClassName:
+              p.homeZone === "vista"
+                ? "text-vista-ink font-semibold"
+                : p.homeZone === "sole"
+                  ? "text-sole-ink font-semibold"
+                  : undefined,
           };
         }),
       ),
@@ -242,6 +249,9 @@ export function ShiftEditor(props: EditorProps) {
           highlight: d === today,
           shaded: isWeekend(d) || Boolean(holiday),
           width: 128,
+          minWidth: 100,
+          // Colonne ben distinte: riga verticale marcata tra un giorno e l'altro.
+          className: "border-r-muted",
         };
       }),
     [days, today, holidays],
@@ -274,6 +284,8 @@ export function ShiftEditor(props: EditorProps) {
       if (absence) return absence;
       if (warning) return { tone: "warning", title: warning };
       if (holidays.get(date)?.storeClosed) return { tone: "muted", title: "Negozio chiuso" };
+      // Le celle con un orario sono gialle, come le ore dipinte nel foglio orario.
+      if (dayShifts.some((s) => s.start)) return { className: "bg-shift-soft" };
       return undefined;
     },
     [leaveByDay, byDay, holidays, props],
@@ -659,7 +671,9 @@ export function ShiftEditor(props: EditorProps) {
         </p>
       ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_17rem]">
+      {/* Il foglio prende tutta la larghezza (si deve vedere per intero, con tutti i nomi):
+          avvisi e ore per persona stanno sotto, di fianco solo sugli schermi molto larghi. */}
+      <div className="grid gap-6 min-[1800px]:grid-cols-[1fr_17rem]">
         <div className="min-w-0">
           {mode === "grid" ? (
             <SpreadsheetGrid
@@ -681,6 +695,9 @@ export function ShiftEditor(props: EditorProps) {
               saveState={saveState}
               presence={presence}
               showDensityToggle
+              fitColumns
+              // Tutte le persone a schermo: niente scorrimento interno al foglio.
+              className="[--grid-max-height:none]"
             />
           ) : (
             <Timesheet
@@ -711,7 +728,7 @@ export function ShiftEditor(props: EditorProps) {
           </p>
         </div>
 
-        <aside className="flex flex-col gap-6">
+        <aside className="grid gap-6 md:grid-cols-2 min-[1800px]:flex min-[1800px]:flex-col">
           {props.sidePanelExtra}
           <section>
             <h2 className="mb-3 eyebrow">Ore per persona</h2>
