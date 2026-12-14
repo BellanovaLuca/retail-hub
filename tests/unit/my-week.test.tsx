@@ -45,7 +45,11 @@ function setup() {
     <MyWeek
       days={days}
       today="2026-11-25"
-      kpis={[{ kpiId: "k-wo", code: "WO", label: "N. WO" }]}
+      area="vista"
+      kpis={[
+        { kpiId: "k-wo", code: "WO", label: "N. WO", highlighted: true },
+        { kpiId: "k-nu", code: "NUANCE", label: "NUANCE" },
+      ]}
       targets={{ "k-wo": 20000 }}
       comments={{}}
       initialValues={{}}
@@ -81,5 +85,20 @@ describe("MyWeek · foglio da desktop", () => {
     expect(screen.getByRole("alert").textContent).toContain("Scrivi un numero");
     await debounce();
     expect(saveMyEntries).not.toHaveBeenCalled();
+  });
+
+  it("le voci in evidenza sono colorate con il colore dell'area, le altre no", () => {
+    setup();
+    // Foglio da desktop: la riga intera ha il fondo dell'area.
+    expect(cellOf("2026-11-24").className).toContain("bg-vista/10");
+    const other = document.querySelector<HTMLElement>(
+      '[data-cell][data-row-id="k-nu"][data-col-id="2026-11-24"]',
+    )!;
+    expect(other.className).not.toContain("bg-vista/10");
+    // Elenco da telefono: solo la voce in evidenza è marcata.
+    const marked = [...document.querySelectorAll("li[data-highlighted]")];
+    expect(marked).toHaveLength(1);
+    expect(marked[0].textContent).toContain("N. WO");
+    expect(marked[0].className).toContain("bg-vista/10");
   });
 });

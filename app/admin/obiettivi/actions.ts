@@ -847,6 +847,28 @@ export async function renameGroupItem(
   });
 }
 
+/** Mette o toglie l'evidenza (colore) di una voce nel gruppo: tabella dell'area e fogli. */
+export async function setGroupItemHighlight(
+  setId: string,
+  kpiId: string,
+  highlighted: boolean,
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase } = await adminAction();
+    const { data, error } = await supabase
+      .from("kpi_set_items")
+      .update({ highlighted: z.boolean().parse(highlighted) })
+      .eq("set_id", z.uuid().parse(setId))
+      .eq("kpi_id", z.uuid().parse(kpiId))
+      .select("kpi_id");
+    if (error) throw new ActionError(dbErrorMessage(error, "Evidenza non salvata."));
+    if (!data?.length) throw new ActionError("La voce non è più in questa tabella.");
+    revalidatePath("/admin/obiettivi", "layout");
+    revalidatePath("/obiettivi");
+    return { ok: true };
+  });
+}
+
 /**
  * Toglie una voce dal gruppo. Dalla tabella dell'Assegnazione (con `weekStart`) toglie anche gli
  * obiettivi di quella settimana per quella voce alle persone dell'area: la voce esce davvero dai

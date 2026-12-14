@@ -462,6 +462,7 @@ export type Database = {
           sort_order: number;
           created_at: string;
           updated_at: string;
+          highlighted: boolean;
         };
         Insert: {
           set_id: string;
@@ -470,6 +471,7 @@ export type Database = {
           sort_order?: number;
           created_at?: string;
           updated_at?: string;
+          highlighted?: boolean;
         };
         Update: {
           set_id?: string;
@@ -478,6 +480,7 @@ export type Database = {
           sort_order?: number;
           created_at?: string;
           updated_at?: string;
+          highlighted?: boolean;
         };
         Relationships: [
           {

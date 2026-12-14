@@ -56,7 +56,12 @@ export default async function PersonePage({
   const comments = data.comments.filter((c) => c.profileId === selected.profileId);
   // Voci con obiettivo o numeri ma fuori dal foglio: restano visibili per non perdere nulla.
   const kpis = withExtraSheetKpis(
-    selected.kpis.map((k) => ({ kpiId: k.kpiId, code: k.code, label: k.label })),
+    selected.kpis.map((k) => ({
+      kpiId: k.kpiId,
+      code: k.code,
+      label: k.label,
+      highlighted: k.highlighted,
+    })),
     [
       ...Object.keys(targets[selected.profileId] ?? {}),
       ...data.entries.filter((e) => e.profileId === selected.profileId).map((e) => e.kpiId),

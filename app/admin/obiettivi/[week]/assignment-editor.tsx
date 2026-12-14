@@ -1,6 +1,15 @@
 "use client";
 
-import { Calculator, Columns3, Copy, Eraser, Send, Sparkles, Trash2 } from "lucide-react";
+import {
+  Calculator,
+  Columns3,
+  Copy,
+  Eraser,
+  Highlighter,
+  Send,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
@@ -35,7 +44,13 @@ import {
   type TargetZone,
 } from "@/lib/targets";
 import { cn } from "@/lib/utils";
-import { confirmAssignment, getPreviousAssignment, quickAddKpi, removeGroupItem } from "../actions";
+import {
+  confirmAssignment,
+  getPreviousAssignment,
+  quickAddKpi,
+  removeGroupItem,
+  setGroupItemHighlight,
+} from "../actions";
 import { TargetsTable, type TargetsColumn, type TargetsRow } from "./targets-table";
 
 type Person = {
@@ -206,6 +221,7 @@ export function AssignmentEditor(props: {
           kpiId: c.kpiId,
           label: c.label,
           mixed: c.mixed,
+          highlighted: c.highlighted,
           strong: !c.mixed && (c.code === "WO" || c.code === "PZ_SOLE"),
         }));
         const rows: TargetsRow[] = members.map((p) => ({
@@ -384,6 +400,28 @@ export function AssignmentEditor(props: {
       );
       if (res.ok) clear();
       else setConfirmRemove(null);
+      router.refresh();
+    });
+  };
+
+  /** Mette o toglie il colore a una colonna: vale subito, per la tabella e per i fogli. */
+  const onToggleHighlight = (area: Area, column: TargetsColumn) => {
+    const set = sets.find((s) => s.name === AREA_LABEL[area]);
+    if (!set || column.mixed) return;
+    const next = !column.highlighted;
+    startTransition(async () => {
+      const res = await setGroupItemHighlight(set.id, column.kpiId, next);
+      setManageResult(
+        res.ok
+          ? {
+              ok: true,
+              message: next
+                ? `«${column.label}» è in evidenza nella tabella ${AREA_LABEL[area]}.`
+                : `«${column.label}» non è più in evidenza.`,
+            }
+          : res,
+      );
+      // La colonna cambia colore con il refresh; i numeri già scritti restano.
       router.refresh();
     });
   };
@@ -579,6 +617,7 @@ export function AssignmentEditor(props: {
               ) : (
                 <TargetsTable
                   tableId={`tab-${t.area}`}
+                  area={t.area}
                   ariaLabel={`Obiettivi ${AREA_LABEL[t.area]} della week ${props.weekNumber}`}
                   rows={t.rows}
                   columns={t.columns}
@@ -747,7 +786,7 @@ export function AssignmentEditor(props: {
         {managing ? (
           <DialogContent
             title={`Colonne della tabella ${AREA_LABEL[managing]}`}
-            description="Togli le voci che non ti servono: i numeri già inseriti restano nello storico e puoi rimetterle quando vuoi con «Aggiungi colonna»."
+            description="Metti in evidenza le voci che contano di più: si colorano in questa tabella e nel foglio di ciascuno. Le voci che togli restano nello storico e puoi rimetterle con «Aggiungi colonna»."
           >
             <div className="flex flex-col gap-4">
               <ul className="flex max-h-[55vh] flex-col overflow-y-auto border-t border-line">
@@ -784,12 +823,35 @@ export function AssignmentEditor(props: {
                       </div>
                     ) : (
                       <div className="flex items-center justify-between gap-3">
-                        <span className="min-w-0 text-sm">
-                          <span className={cn(c.strong && "font-semibold")}>{c.label}</span>
-                          {c.mixed ? (
-                            <span className="ml-2 text-xs text-subtle">altra area</span>
+                        <span className="flex min-w-0 items-center gap-2 text-sm">
+                          {c.highlighted ? (
+                            <span
+                              aria-hidden
+                              className={cn(
+                                "size-2.5 shrink-0 rounded-full",
+                                managing === "vista" ? "bg-vista" : "bg-sole",
+                              )}
+                            />
                           ) : null}
+                          <span className={cn((c.strong || c.highlighted) && "font-semibold")}>
+                            {c.label}
+                          </span>
+                          {c.mixed ? <span className="text-xs text-subtle">altra area</span> : null}
                         </span>
+                        <span className="flex shrink-0 items-center gap-1">
+                          {c.mixed ? null : (
+                            <Button
+                              variant={c.highlighted ? "secondary" : "ghost"}
+                              size="sm"
+                              disabled={pending}
+                              aria-pressed={c.highlighted === true}
+                              aria-label={`${c.highlighted ? "Togli l'evidenza a" : "Metti in evidenza"} «${c.label}»`}
+                              onClick={() => onToggleHighlight(managing, c)}
+                            >
+                              <Highlighter aria-hidden />{" "}
+                              {c.highlighted ? "In evidenza" : "Evidenzia"}
+                            </Button>
+                          )}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -802,6 +864,7 @@ export function AssignmentEditor(props: {
                         >
                           <Trash2 aria-hidden /> {c.mixed ? "Svuota" : "Togli"}
                         </Button>
+                        </span>
                       </div>
                     )}
                   </li>

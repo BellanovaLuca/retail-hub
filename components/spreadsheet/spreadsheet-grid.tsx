@@ -1170,6 +1170,7 @@ const RowHeader = React.memo(function RowHeader({
       className={cn(
         "sticky left-0 z-10 flex h-full items-center border-r border-b border-line",
         highlighted ? "bg-surface" : "bg-background",
+        row.headerClassName,
       )}
       style={{
         width,

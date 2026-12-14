@@ -13,6 +13,7 @@ import {
   type GridRow,
 } from "@/components/spreadsheet";
 import { Counter } from "@/components/targets/counter";
+import { highlightedGridRow } from "@/components/targets/highlight";
 import { ProgressBar } from "@/components/targets/progress-bar";
 import { SaveIndicator } from "@/components/targets/save-indicator";
 import { entryKey, useEntryAutosave } from "@/components/targets/use-entry-autosave";
@@ -31,7 +32,9 @@ import { saveMyEntries } from "./actions";
 export type MyWeekProps = {
   days: string[];
   today: string;
-  kpis: { kpiId: string; code: string; label: string }[];
+  /** Colore delle voci in evidenza: quello dell'area della persona. */
+  area: "vista" | "sole";
+  kpis: { kpiId: string; code: string; label: string; highlighted?: boolean }[];
   targets: Record<string, number>;
   comments: Record<string, string>;
   initialValues: Record<string, number | null>;
@@ -50,7 +53,15 @@ function dayLabel(date: string) {
   };
 }
 
-export function MyWeek({ days, today, kpis, targets, comments, initialValues }: MyWeekProps) {
+export function MyWeek({
+  days,
+  today,
+  area,
+  kpis,
+  targets,
+  comments,
+  initialValues,
+}: MyWeekProps) {
   const editable = React.useCallback((d: string) => isEditableDate(d, today), [today]);
   const defaultDay = days.includes(today)
     ? today
@@ -123,8 +134,13 @@ export function MyWeek({ days, today, kpis, targets, comments, initialValues }: 
     [days, today, editable],
   );
   const gridRows: GridRow[] = React.useMemo(
-    () => kpis.map((k) => ({ id: k.kpiId, label: k.label })),
-    [kpis],
+    () =>
+      kpis.map((k) => ({
+        id: k.kpiId,
+        label: k.label,
+        ...(k.highlighted ? highlightedGridRow(area) : {}),
+      })),
+    [kpis, area],
   );
   const rowById = React.useMemo(() => new Map(rows.map((r) => [r.kpiId, r])), [rows]);
 
@@ -247,9 +263,26 @@ export function MyWeek({ days, today, kpis, targets, comments, initialValues }: 
 
         <ul className="border-t border-line">
           {rows.map((row) => (
-            <li key={row.kpiId} className="border-b border-line py-4">
+            <li
+              key={row.kpiId}
+              data-highlighted={row.highlighted || undefined}
+              className={cn(
+                "border-b border-line py-4",
+                row.highlighted &&
+                  (area === "vista"
+                    ? "-mx-3 border-l-4 border-l-vista bg-vista/10 px-3"
+                    : "-mx-3 border-l-4 border-l-sole bg-sole/10 px-3"),
+              )}
+            >
               <div className="flex items-center justify-between gap-3">
-                <span className="min-w-0 text-base leading-tight font-medium">{row.label}</span>
+                <span
+                  className={cn(
+                    "min-w-0 text-base leading-tight",
+                    row.highlighted ? "font-semibold" : "font-medium",
+                  )}
+                >
+                  {row.label}
+                </span>
                 <Counter
                   label={row.label}
                   value={get(row.kpiId, selected)}

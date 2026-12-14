@@ -6,7 +6,13 @@
 import { addDays, format, parseISO } from "date-fns";
 import { weekProgress } from "@/lib/targets";
 
-export type SheetKpi = { kpiId: string; code: string; label: string };
+export type SheetKpi = {
+  kpiId: string;
+  code: string;
+  label: string;
+  /** Voce in evidenza nel gruppo dell'area della persona (colorata nel foglio). */
+  highlighted?: boolean;
+};
 
 export type EntryValue = { profileId?: string; kpiId: string; date: string; value: number };
 

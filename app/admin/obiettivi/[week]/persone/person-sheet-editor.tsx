@@ -14,6 +14,7 @@ import {
   type SaveState,
 } from "@/components/spreadsheet";
 import { AutoSaveTextarea } from "@/components/targets/auto-save-textarea";
+import { highlightedGridRow } from "@/components/targets/highlight";
 import { entryKey, useEntryAutosave } from "@/components/targets/use-entry-autosave";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,13 +51,14 @@ export function PersonSheetEditor(props: {
   weekStart: string;
   days: string[];
   today: string;
-  kpis: { kpiId: string; code: string; label: string }[];
+  kpis: { kpiId: string; code: string; label: string; highlighted?: boolean }[];
   targets: Record<string, number>;
   entries: EntryValue[];
   comments: { kpiId: string | null; body: string; published: boolean }[];
   note: string;
 }) {
   const { profileId, weekStart, days, today, kpis } = props;
+  const area = props.zone === "sole" ? "sole" : "vista";
   const router = useRouter();
   const [message, setMessage] = React.useState<{ ok: boolean; message?: string } | null>(null);
   const [aux, setAux] = React.useState<SaveState>("idle");
@@ -145,8 +147,13 @@ export function PersonSheetEditor(props: {
     [days, today],
   );
   const gridRows: GridRow[] = React.useMemo(
-    () => kpis.map((k) => ({ id: k.kpiId, label: k.label })),
-    [kpis],
+    () =>
+      kpis.map((k) => ({
+        id: k.kpiId,
+        label: k.label,
+        ...(k.highlighted ? highlightedGridRow(area) : {}),
+      })),
+    [kpis, area],
   );
 
   const getValue = React.useCallback(
