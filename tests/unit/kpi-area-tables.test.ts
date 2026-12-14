@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { areaColumns, areaOf, areaSheet, fillProposals } from "@/lib/kpi/area-tables";
+import {
+  areaColumns,
+  areaOf,
+  areaSheet,
+  fillProposals,
+  formatIncidence,
+  incidenceByKpi,
+} from "@/lib/kpi/area-tables";
 import { cellKey } from "@/lib/kpi/assignment";
 import {
   productivityLevel,
@@ -150,5 +157,64 @@ describe("produttività oraria", () => {
     expect(productivityLevel(130)).toBe("ok");
     expect(productivityLevel(140)).toBe("ok");
     expect(productivityLevel(151)).toBe("above");
+  });
+});
+
+describe("incidenza delle voci sotto «Assegnati»", () => {
+  const kpis = [
+    { kpiId: "wo", code: "WO", label: "N. WO", defaultTargetRule: { type: "assignment" as const } },
+    {
+      kpiId: "ete",
+      code: "ETE",
+      label: "Club &TE",
+      defaultTargetRule: { type: "pct_of" as const, kpi: "WO", pct: 0.2 },
+    },
+    {
+      kpiId: "meta",
+      code: "META_RB_OO",
+      label: "META",
+      defaultTargetRule: { type: "fixed" as const, value: 1 },
+    },
+    {
+      kpiId: "pz",
+      code: "PZ_SOLE",
+      label: "Pz sole",
+      defaultTargetRule: { type: "assignment" as const },
+    },
+    {
+      kpiId: "doppi",
+      code: "DOPPI_SOLE",
+      label: "Doppi sole",
+      defaultTargetRule: { type: "pct_of" as const, kpi: "PZ_SOLE", pct: 0.2 },
+    },
+    { kpiId: "ergo", code: "ERGO", label: "ERGO", defaultTargetRule: null },
+  ];
+
+  it("totale della voce sul totale della voce di riferimento", () => {
+    const out = incidenceByKpi({
+      area: "vista",
+      kpis,
+      totals: { wo: 60, ete: 12, meta: 5, pz: 30, doppi: 5 },
+    });
+    // Club &TE: 12 su 60 N. WO → 20%, con la quota della sua regola.
+    expect(out.ete).toEqual({ ratio: 0.2, text: "20%", baseKpiId: "wo", rulePct: 0.2 });
+    // Voce senza regola «% di …»: sul volume dell'area (N. WO nel Vista).
+    expect(out.meta).toMatchObject({ text: "8,3%", baseKpiId: "wo", rulePct: null });
+    // «% di Pz sole» resta riferita ai pezzi sole anche nella tabella Vista (obiettivo misto).
+    expect(out.doppi).toMatchObject({ text: "16,7%", baseKpiId: "pz" });
+    // Le voci di volume non hanno incidenza; quelle senza numeri nemmeno.
+    expect(out.wo).toBeUndefined();
+    expect(out.pz).toBeUndefined();
+    expect(out.ergo).toBeUndefined();
+  });
+
+  it("nel Sole il riferimento è Pz sole; senza riferimento niente percentuale", () => {
+    expect(
+      incidenceByKpi({ area: "sole", kpis, totals: { pz: 40, ergo: 7, meta: 2 } }),
+    ).toMatchObject({ ergo: { text: "17,5%", baseKpiId: "pz" }, meta: { text: "5%" } });
+    // Nessun pezzo sole assegnato (o zero): non si divide.
+    expect(incidenceByKpi({ area: "sole", kpis, totals: { ergo: 7 } })).toEqual({});
+    expect(incidenceByKpi({ area: "sole", kpis, totals: { pz: 0, ergo: 7 } })).toEqual({});
+    expect(formatIncidence(1.25)).toBe("125%");
   });
 });

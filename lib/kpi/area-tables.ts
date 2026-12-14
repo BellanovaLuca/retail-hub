@@ -131,3 +131,59 @@ export function findKpiByName<K extends { id: string; label: string }>(
     undefined
   );
 }
+
+/** Codice della voce di volume di ciascuna area: su di essa si misura l'incidenza delle altre. */
+export const AREA_BASE_CODE: Record<Area, string> = { vista: "WO", sole: "PZ_SOLE" };
+
+export type KpiIncidence = {
+  /** Totale assegnato della voce ÷ totale assegnato della voce di riferimento (0,2 = 20%). */
+  ratio: number;
+  /** "20%", "16,7%". */
+  text: string;
+  /** Voce di riferimento. */
+  baseKpiId: string;
+  /** Quota prevista dalla regola «% di …» della voce, se ne ha una (0,2 = 20%). */
+  rulePct: number | null;
+};
+
+/** Percentuale all'italiana con al massimo un decimale: 0,2 → "20%", 0,1667 → "16,7%". */
+export function formatIncidence(ratio: number): string {
+  return `${(ratio * 100).toLocaleString("it-IT", { maximumFractionDigits: 1 })}%`;
+}
+
+/**
+ * Incidenza totale delle voci (richiesta del 14/12/2026), per la riga sotto «Assegnati»: quanto
+ * pesa il totale assegnato di una voce sul totale assegnato della sua voce di riferimento. Es.
+ * &TE assegnati 12 con N. WO assegnati 60 → 20%.
+ *
+ * La voce di riferimento è quella della regola «% di …» della voce; per le altre è il volume
+ * dell'area (N. WO per il Vista, Pz sole per il Sole). Le voci di volume (regola «assegnazione»:
+ * N. WO, Pz sole) non hanno incidenza, e nemmeno quelle senza numeri o senza riferimento.
+ */
+export function incidenceByKpi(input: {
+  area: Area;
+  kpis: (AreaKpi & { defaultTargetRule: DefaultTargetRule })[];
+  /** Somma assegnata per voce tra le persone della tabella (solo le voci con almeno un numero). */
+  totals: Record<string, number>;
+}): Record<string, KpiIncidence> {
+  const byCode = new Map(input.kpis.map((k) => [k.code, k]));
+  const areaBase = byCode.get(AREA_BASE_CODE[input.area]);
+  const out: Record<string, KpiIncidence> = {};
+  for (const k of input.kpis) {
+    const total = input.totals[k.kpiId];
+    const rule = k.defaultTargetRule;
+    if (total === undefined || rule?.type === "assignment") continue;
+    const base = (rule?.type === "pct_of" ? byCode.get(rule.kpi) : undefined) ?? areaBase;
+    if (!base || base.kpiId === k.kpiId) continue;
+    const baseTotal = input.totals[base.kpiId];
+    if (!baseTotal || baseTotal <= 0) continue;
+    const ratio = total / baseTotal;
+    out[k.kpiId] = {
+      ratio,
+      text: formatIncidence(ratio),
+      baseKpiId: base.kpiId,
+      rulePct: rule?.type === "pct_of" ? rule.pct : null,
+    };
+  }
+  return out;
+}

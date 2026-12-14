@@ -13,10 +13,13 @@ import { Checkbox, FormMessage, Textarea } from "@/components/ui/form";
 import { Input, Label } from "@/components/ui/input";
 import { formatInRome } from "@/lib/dates";
 import {
+  AREA_BASE_CODE,
   AREA_LABEL,
   areaColumns,
   areaOf,
   fillProposals,
+  formatIncidence,
+  incidenceByKpi,
   type Area,
   type AreaSet,
 } from "@/lib/kpi/area-tables";
@@ -220,12 +223,33 @@ export function AssignmentEditor(props: {
           hours: formatCount(p.plannedHours),
         }));
         const byKpi: Record<string, string> = {};
-        for (const c of columns) {
+        // Somme per voce tra le persone dell'area: anche della voce di riferimento, che può
+        // non essere una colonna della tabella (serve all'incidenza).
+        const sums: Record<string, number> = {};
+        for (const k of kpis) {
           const list = members
-            .map((p) => values[cellKey(p.profileId, c.kpiId)])
+            .map((p) => values[cellKey(p.profileId, k.kpiId)])
             .filter((v): v is number => typeof v === "number");
-          if (list.length) byKpi[c.kpiId] = formatCount(list.reduce((a, b) => a + b, 0));
+          if (list.length) sums[k.kpiId] = list.reduce((a, b) => a + b, 0);
         }
+        for (const c of columns) {
+          if (sums[c.kpiId] !== undefined) byKpi[c.kpiId] = formatCount(sums[c.kpiId]);
+        }
+        // Riga «Incidenza»: quanto pesa ogni voce sul totale della voce di riferimento.
+        const labelOf = new Map(kpis.map((k) => [k.kpiId, k.label]));
+        for (const c of columns) labelOf.set(c.kpiId, c.label);
+        const incidence = Object.fromEntries(
+          Object.entries(incidenceByKpi({ area, kpis, totals: sums })).map(([kpiId, i]) => [
+            kpiId,
+            {
+              text: i.text,
+              title: `${labelOf.get(kpiId)}: ${formatCount(sums[kpiId])} su ${formatCount(sums[i.baseKpiId])} ${labelOf.get(i.baseKpiId)} assegnati${
+                i.rulePct !== null ? ` · la regola della voce prevede il ${formatIncidence(i.rulePct)}` : ""
+              }`,
+            },
+          ]),
+        );
+        const baseKpi = kpis.find((k) => k.code === AREA_BASE_CODE[area]);
         const storeByKpi: Record<string, string> = {};
         for (const k of kpis) {
           if (area === "vista" && k.code === "WO" && store.vistaWo > 0)
@@ -242,6 +266,8 @@ export function AssignmentEditor(props: {
             hours: formatCount(members.reduce((s, p) => s + p.plannedHours, 0)),
             byKpi,
           },
+          incidence,
+          incidenceBase: baseKpi ? (labelOf.get(baseKpi.kpiId) ?? baseKpi.label) : null,
           storeTargets: Object.keys(storeByKpi).length ? storeByKpi : null,
         };
       }),
@@ -560,6 +586,8 @@ export function AssignmentEditor(props: {
                   comments={comments}
                   changedComments={changedComments}
                   totals={t.totals}
+                  incidence={t.incidence}
+                  incidenceBase={t.incidenceBase}
                   storeTargets={t.storeTargets}
                   disabled={pending}
                   onCell={onCell}
