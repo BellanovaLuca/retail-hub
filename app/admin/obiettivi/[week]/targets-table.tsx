@@ -125,6 +125,8 @@ export function TargetsTable({
   comments,
   changedComments,
   totals,
+  incidence,
+  incidenceBase,
   storeTargets,
   disabled,
   onCell,
@@ -142,6 +144,13 @@ export function TargetsTable({
   changedComments: Set<string>;
   /** Somma assegnata per voce e ore pianificate totali. */
   totals: { hours: string; byKpi: Record<string, string> };
+  /**
+   * Incidenza per voce (totale assegnato ÷ totale della voce di riferimento), con la spiegazione
+   * al passaggio del mouse. Le voci senza incidenza non compaiono.
+   */
+  incidence: Record<string, { text: string; title: string }>;
+  /** Nome della voce di riferimento dell'area (es. «N. WO»), per l'etichetta della riga. */
+  incidenceBase: string | null;
   /** Obiettivi del negozio per voce (se inseriti nella produttività oraria). */
   storeTargets: Record<string, string> | null;
   disabled: boolean;
@@ -285,6 +294,34 @@ export function TargetsTable({
                 {totals.byKpi[c.kpiId] ?? ""}
               </td>
             ))}
+          </tr>
+          {/* Incidenza: quanto pesa il totale di ogni voce su quello della voce di riferimento. */}
+          <tr>
+            <th
+              scope="row"
+              className="sticky left-0 z-10 border-b border-line bg-background px-3 py-2 text-left eyebrow font-semibold"
+            >
+              Incidenza
+              {incidenceBase ? (
+                <span className="block text-[0.6875rem] font-normal tracking-normal text-subtle normal-case">
+                  % sul totale {incidenceBase}
+                </span>
+              ) : null}
+            </th>
+            <td className="border-b border-l border-line" />
+            <td className="border-b border-l border-line" />
+            {columns.map((c) => {
+              const i = incidence[c.kpiId];
+              return (
+                <td
+                  key={c.kpiId}
+                  title={i?.title}
+                  className="border-b border-l border-line px-2 py-2 text-center font-semibold nums"
+                >
+                  {i?.text ?? ""}
+                </td>
+              );
+            })}
           </tr>
           {storeTargets ? (
             <tr>
