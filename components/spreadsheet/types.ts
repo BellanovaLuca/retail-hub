@@ -25,6 +25,8 @@ export type GridRow = {
   accentColor?: string;
   /** Classi per il nome nell'intestazione di riga (es. colore dell'area). */
   labelClassName?: string;
+  /** Classi per la cella d'intestazione della riga (fondo OPACO: le celle le scorrono sotto). */
+  headerClassName?: string;
   /** Classi aggiuntive per le celle di questa riga. */
   className?: string;
 };

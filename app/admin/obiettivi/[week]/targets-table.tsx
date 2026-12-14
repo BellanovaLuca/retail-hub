@@ -20,6 +20,16 @@ export type TargetsColumn = {
   strong?: boolean;
   /** Voce dell'altra area (obiettivo misto). */
   mixed?: boolean;
+  /** Voce in evidenza: colonna colorata con il colore dell'area. */
+  highlighted?: boolean;
+};
+
+/** Colore dell'area per le colonne in evidenza: intestazione (più carica) e celle. */
+const HIGHLIGHT: Record<"vista" | "sole", { head: string; cell: string }> = {
+  // Il filo in alto è un'ombra interna (non un bordo): con i bordi uniti della tabella un bordo
+  // spunterebbe sopra la colonna fissa dei nomi quando la colonna le scorre sotto.
+  vista: { head: "bg-vista/20 shadow-[inset_0_3px_0_var(--zone-vista)]", cell: "bg-vista/10" },
+  sole: { head: "bg-sole/20 shadow-[inset_0_3px_0_var(--zone-sole)]", cell: "bg-sole/10" },
 };
 
 /** Sposta il cursore nel campo della stessa colonna, una riga sopra o sotto. */
@@ -119,6 +129,7 @@ function NumberCell({
  */
 export function TargetsTable({
   tableId,
+  area,
   rows,
   columns,
   getText,
@@ -136,6 +147,8 @@ export function TargetsTable({
 }: {
   /** Identifica la tabella nella pagina (per muoversi tra i campi con la tastiera). */
   tableId: string;
+  /** Area della tabella: dà il colore alle colonne in evidenza. */
+  area: "vista" | "sole";
   rows: TargetsRow[];
   columns: TargetsColumn[];
   getText: (profileId: string, kpiId: string) => string;
@@ -160,6 +173,9 @@ export function TargetsTable({
   ariaLabel: string;
 }) {
   const th = "border-b border-l border-line px-2 py-2 text-center align-bottom text-sm font-medium";
+  const tone = HIGHLIGHT[area];
+  /** Fondo colorato delle celle di una colonna in evidenza. */
+  const tint = (c: TargetsColumn) => (c.highlighted ? tone.cell : undefined);
 
   return (
     <div className="relative overflow-x-auto rounded-md border border-line">
@@ -188,12 +204,18 @@ export function TargetsTable({
                 key={c.kpiId}
                 id={`${tableId}-col-${c.kpiId}`}
                 scope="col"
-                className={cn(th, "w-24 min-w-24", c.mixed && "bg-surface")}
+                data-highlighted={c.highlighted || undefined}
+                className={cn(
+                  th,
+                  "w-24 min-w-24",
+                  c.mixed && "bg-surface",
+                  c.highlighted && tone.head,
+                )}
               >
                 <span
                   className={cn(
                     "line-clamp-3 leading-tight",
-                    c.strong && "font-semibold",
+                    (c.strong || c.highlighted) && "font-semibold",
                     c.mixed && "font-normal text-muted",
                   )}
                 >
@@ -260,7 +282,11 @@ export function TargetsTable({
               {columns.map((c) => (
                 <td
                   key={c.kpiId}
-                  className={cn("border-b border-l border-line p-0", c.mixed && "bg-surface/60")}
+                  className={cn(
+                    "border-b border-l border-line p-0",
+                    c.mixed && "bg-surface/60",
+                    tint(c),
+                  )}
                 >
                   <NumberCell
                     text={getText(r.profileId, c.kpiId)}
@@ -289,7 +315,7 @@ export function TargetsTable({
             {columns.map((c) => (
               <td
                 key={c.kpiId}
-                className="border-b border-l border-line px-2 py-2 text-center nums"
+                className={cn("border-b border-l border-line px-2 py-2 text-center nums", tint(c))}
               >
                 {totals.byKpi[c.kpiId] ?? ""}
               </td>
@@ -316,7 +342,10 @@ export function TargetsTable({
                 <td
                   key={c.kpiId}
                   title={i?.title}
-                  className="border-b border-l border-line px-2 py-2 text-center font-semibold nums"
+                  className={cn(
+                    "border-b border-l border-line px-2 py-2 text-center font-semibold nums",
+                    tint(c),
+                  )}
                 >
                   {i?.text ?? ""}
                 </td>
@@ -336,7 +365,10 @@ export function TargetsTable({
               {columns.map((c) => (
                 <td
                   key={c.kpiId}
-                  className="border-l border-line px-2 py-2 text-center text-muted nums"
+                  className={cn(
+                    "border-l border-line px-2 py-2 text-center text-muted nums",
+                    tint(c),
+                  )}
                 >
                   {storeTargets[c.kpiId] ?? ""}
                 </td>

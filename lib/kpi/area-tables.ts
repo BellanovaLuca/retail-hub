@@ -21,9 +21,17 @@ export type AreaKpi = { kpiId: string; code: string; label: string };
 export type AreaSet = {
   id: string;
   name: string;
-  items: { kpiId: string; labelOverride: string | null; sortOrder: number }[];
+  items: {
+    kpiId: string;
+    labelOverride: string | null;
+    sortOrder: number;
+    /** Voce in evidenza (colorata) in questo gruppo. */
+    highlighted?: boolean;
+  }[];
 };
-export type AreaColumn = AreaKpi & {
+/** Voce nel foglio di un'area: con l'etichetta del gruppo e la sua evidenza. */
+export type AreaSheetKpi = AreaKpi & { highlighted: boolean };
+export type AreaColumn = AreaSheetKpi & {
   /** Voce dell'altra area, mostrata per gli obiettivi misti. */
   mixed: boolean;
 };
@@ -31,13 +39,22 @@ export type AreaColumn = AreaKpi & {
 const setFor = (sets: AreaSet[], area: Area) => sets.find((s) => s.name === AREA_LABEL[area]);
 
 /** Voci del gruppo dell'area, nell'ordine del gruppo e con la sua etichetta. */
-export function areaSheet(sets: AreaSet[], kpis: AreaKpi[], area: Area): AreaKpi[] {
+export function areaSheet(sets: AreaSet[], kpis: AreaKpi[], area: Area): AreaSheetKpi[] {
   const byId = new Map(kpis.map((k) => [k.kpiId, k]));
   return [...(setFor(sets, area)?.items ?? [])]
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .flatMap((i) => {
       const k = byId.get(i.kpiId);
-      return k ? [{ kpiId: k.kpiId, code: k.code, label: i.labelOverride || k.label }] : [];
+      return k
+        ? [
+            {
+              kpiId: k.kpiId,
+              code: k.code,
+              label: i.labelOverride || k.label,
+              highlighted: i.highlighted === true,
+            },
+          ]
+        : [];
     });
 }
 
@@ -60,7 +77,14 @@ export function areaColumns(input: {
   );
   return [
     ...own.map((k) => ({ ...k, mixed: false })),
-    ...mixed.map((k) => ({ kpiId: k.kpiId, code: k.code, label: k.label, mixed: true })),
+    // Una voce dell'altra area non è mai in evidenza qui: l'evidenza è del gruppo.
+    ...mixed.map((k) => ({
+      kpiId: k.kpiId,
+      code: k.code,
+      label: k.label,
+      highlighted: false,
+      mixed: true,
+    })),
   ];
 }
 

@@ -152,7 +152,13 @@ export default async function ObiettiviPage({
           key={weekStart}
           days={week.days}
           today={week.today}
-          kpis={week.rows.map((r) => ({ kpiId: r.kpiId, code: r.code, label: r.label }))}
+          area={profile.home_zone === "sole" ? "sole" : "vista"}
+          kpis={week.rows.map((r) => ({
+            kpiId: r.kpiId,
+            code: r.code,
+            label: r.label,
+            highlighted: r.highlighted,
+          }))}
           targets={Object.fromEntries(
             week.rows.filter((r) => r.target !== null).map((r) => [r.kpiId, r.target!]),
           )}

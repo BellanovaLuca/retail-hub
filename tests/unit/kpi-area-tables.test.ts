@@ -43,7 +43,7 @@ const sets = [
     name: "Vista",
     items: [
       { kpiId: "doppi", labelOverride: null, sortOrder: 2 },
-      { kpiId: "wo", labelOverride: null, sortOrder: 1 },
+      { kpiId: "wo", labelOverride: null, sortOrder: 1, highlighted: true },
       { kpiId: "pz", labelOverride: "Pz sole x ADV", sortOrder: 3 },
     ],
   },
@@ -51,7 +51,7 @@ const sets = [
     id: "s-sole",
     name: "Sole",
     items: [
-      { kpiId: "pz", labelOverride: null, sortOrder: 1 },
+      { kpiId: "pz", labelOverride: null, sortOrder: 1, highlighted: true },
       { kpiId: "ergo", labelOverride: null, sortOrder: 2 },
     ],
   },
@@ -85,6 +85,18 @@ describe("tabelle Vista e Sole", () => {
       "Pz sole x ADV",
     ]);
     expect(areaSheet(sets, kpis, "sole").map((k) => k.label)).toEqual(["Pz sole", "ERGO"]);
+  });
+
+  it("l'evidenza è del gruppo: una voce colorata nel Vista non lo è come colonna mista nel Sole", () => {
+    expect(areaSheet(sets, kpis, "vista").map((k) => [k.kpiId, k.highlighted])).toEqual([
+      ["wo", true],
+      ["doppi", false],
+      // «Pz sole» è in evidenza nel Sole, non nel Vista.
+      ["pz", false],
+    ]);
+    const sole = areaColumns({ area: "sole", sets, kpis, showMixed: true, usedKpiIds: new Set() });
+    expect(sole.filter((c) => c.highlighted).map((c) => c.kpiId)).toEqual(["pz"]);
+    expect(sole.find((c) => c.kpiId === "wo")).toMatchObject({ mixed: true, highlighted: false });
   });
 
   it("le voci dell'altra area compaiono solo se richieste o già usate (obiettivi misti)", () => {

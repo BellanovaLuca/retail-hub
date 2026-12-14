@@ -1000,3 +1000,11 @@ Dove toccano le sezioni precedenti, valgono queste.
 ## 25. Richiesta di Alessandro del 14 dicembre 2026: incidenza delle voci
 
 - **Riga «Incidenza» (§8.3).** Nelle tabelle dell'Assegnazione, sotto la riga «Assegnati», c'è la riga **Incidenza**: per ogni voce, il totale assegnato diviso per il totale assegnato della sua voce di riferimento (es. Club &TE 14 con N. WO 65 → 21,5%). La voce di riferimento è quella della regola «% di …» della voce; per le altre è il volume dell'area (N. WO per il Vista, Pz sole per il Sole). Le voci di volume (N. WO, Pz sole) non hanno incidenza. Si aggiorna mentre si scrivono i numeri; al passaggio del mouse si leggono i due totali e la quota prevista dalla regola (`incidenceByKpi` in `lib/kpi/area-tables.ts`).
+
+## 26. Richiesta di Alessandro del 14 dicembre 2026: voci in evidenza
+
+- **Voci colorate (§8.3).** Alcune voci contano più delle altre e si vedono a colpo d'occhio: nella tabella dell'Assegnazione la colonna è colorata con il colore dell'area (Vista azzurro, Sole arancione: intestazione più carica con un filo in alto, celle e righe di riepilogo più tenui); nel foglio di ciascuno (pagina Obiettivi, da telefono e da desktop, e scheda Persone dell'admin) la riga è colorata allo stesso modo, con il nome in grassetto. I giorni non modificabili restano grigi.
+- **L'evidenza è del gruppo, non della voce** (`kpi_set_items.highlighted`): «META RB & OO» sta in entrambe le tabelle e ognuna decide per sé; una voce dell'altra area mostrata come obiettivo «misto» non è mai colorata. Chi ha voci personalizzate (`profile_kpis`) segue comunque l'evidenza del gruppo della sua area.
+- **Stato iniziale.** Vista: N. WO, Doppi vista, META RB & OO, &TE. Sole: Pz sole, Doppi sole, META.
+- **Si cambia da «Gestisci colonne»**: accanto a ogni voce c'è «Evidenzia» / «In evidenza» (`setGroupItemHighlight`); vale subito, senza «Conferma e avvisa», e i numeri già scritti restano.
+

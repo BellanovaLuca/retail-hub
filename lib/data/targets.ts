@@ -56,7 +56,7 @@ export function activeSheetKpis(defs: KpiDefinition[]): SheetKpi[] {
 export type KpiSet = {
   id: string;
   name: string;
-  items: { kpiId: string; labelOverride: string | null; sortOrder: number }[];
+  items: { kpiId: string; labelOverride: string | null; sortOrder: number; highlighted: boolean }[];
 };
 
 export async function getKpiSets(db: Db): Promise<KpiSet[]> {
@@ -64,7 +64,7 @@ export async function getKpiSets(db: Db): Promise<KpiSet[]> {
     db.from("kpi_sets").select("id, name").order("name", { ascending: false }),
     db
       .from("kpi_set_items")
-      .select("set_id, kpi_id, label_override, sort_order")
+      .select("set_id, kpi_id, label_override, sort_order, highlighted")
       .order("sort_order"),
   ]);
   return (sets ?? []).map((s) => ({
@@ -72,7 +72,12 @@ export async function getKpiSets(db: Db): Promise<KpiSet[]> {
     name: s.name,
     items: (items ?? [])
       .filter((i) => i.set_id === s.id)
-      .map((i) => ({ kpiId: i.kpi_id, labelOverride: i.label_override, sortOrder: i.sort_order })),
+      .map((i) => ({
+        kpiId: i.kpi_id,
+        labelOverride: i.label_override,
+        sortOrder: i.sort_order,
+        highlighted: i.highlighted,
+      })),
   }));
 }
 
@@ -86,11 +91,14 @@ export type PersonKpi = SheetKpi & {
   labelOverride: string | null;
   /** true se la persona non ha ancora voci proprie e si usa il gruppo della sua area. */
   fromGroup: boolean;
+  /** In evidenza nel gruppo della sua area (vale anche per chi ha voci personalizzate). */
+  highlighted: boolean;
 };
 
 /**
  * Voci di ciascuna persona: le sue `profile_kpis` attive (voci attive), altrimenti quelle del
  * gruppo della sua area. Etichetta: quella personale, poi quella del gruppo, poi quella della voce.
+ * L'evidenza è sempre quella del gruppo dell'area.
  */
 export async function getPeopleKpis(
   db: Db,
@@ -113,6 +121,10 @@ export async function getPeopleKpis(
   const out = new Map<string, PersonKpi[]>();
   for (const p of people) {
     const own = (rows ?? []).filter((r) => r.profile_id === p.id);
+    const group = groups.find((g) => g.name === setNameForZone(p.zone));
+    const highlighted = new Set(
+      (group?.items ?? []).filter((i) => i.highlighted).map((i) => i.kpiId),
+    );
     let list: PersonKpi[];
     if (own.length > 0) {
       list = own
@@ -126,10 +138,10 @@ export async function getPeopleKpis(
             labelOverride: r.label_override,
             sortOrder: r.sort_order,
             fromGroup: false,
+            highlighted: highlighted.has(d.id),
           };
         });
     } else {
-      const group = groups.find((g) => g.name === setNameForZone(p.zone));
       list = (group?.items ?? [])
         .filter((i) => defById.has(i.kpiId))
         .map((i) => {
@@ -141,6 +153,7 @@ export async function getPeopleKpis(
             labelOverride: i.labelOverride,
             sortOrder: i.sortOrder,
             fromGroup: true,
+            highlighted: i.highlighted,
           };
         });
     }

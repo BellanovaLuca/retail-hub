@@ -84,6 +84,20 @@ join public.kpi_sets s on s.name = i.set_name
 join public.kpi_definitions k on k.code = i.code
 on conflict do nothing;
 
+-- Voci in evidenza (colorate) in ciascuna tabella: le stesse della migrazione kpi_evidenza, che
+-- su un database nuovo gira prima di questo seed.
+update public.kpi_set_items i
+   set highlighted = true
+  from public.kpi_sets s, public.kpi_definitions d
+ where s.id = i.set_id
+   and d.id = i.kpi_id
+   and not i.highlighted
+   and not exists (select 1 from public.kpi_set_items x where x.highlighted)
+   and (
+     (s.name = 'Vista' and d.code in ('WO', 'META_RB_OO', 'ETE', 'DOPPI_VISTA'))
+     or (s.name = 'Sole' and d.code in ('PZ_SOLE', 'DOPPI_SOLE', 'META_RB_OO'))
+   );
+
 -- Responsabilità iniziali (§8.4): i responsabili si assegnano da interfaccia.
 insert into public.responsibilities (title, schedule_days, all_staff, sort_order)
 select v.title, v.days::smallint[], v.all_staff, v.sort_order
